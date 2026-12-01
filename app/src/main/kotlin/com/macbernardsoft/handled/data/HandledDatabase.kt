@@ -18,8 +18,11 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         ExtractionLogEntity::class,
         ScheduledEntryEntity::class,
         CalendarEventEntity::class,
+        ExpenseEntity::class,
+        VaultFileEntity::class,
+        ContactEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class HandledDatabase : RoomDatabase() {
@@ -29,6 +32,9 @@ abstract class HandledDatabase : RoomDatabase() {
     abstract fun extractionLogDao(): ExtractionLogDao
     abstract fun scheduledEntryDao(): ScheduledEntryDao
     abstract fun calendarEventDao(): CalendarEventDao
+    abstract fun expenseDao(): ExpenseDao
+    abstract fun vaultFileDao(): VaultFileDao
+    abstract fun contactDao(): ContactDao
 
     companion object {
         const val DATABASE_NAME = "handled.db"

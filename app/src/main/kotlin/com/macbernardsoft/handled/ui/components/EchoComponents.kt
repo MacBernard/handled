@@ -400,7 +400,8 @@ fun HandledBottomNavBar(
                             Spacer(modifier = Modifier.height(3.dp))
                             Text(
                                 text = tab.label,
-                                fontSize = 11.5.sp,
+                                fontSize = if (tabs.size >= 5) 10.5.sp else 11.5.sp,
+                                maxLines = 1,
                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                 color = tint,
                             )
@@ -450,6 +451,17 @@ private fun FlagshipTabIcon(
                 )
             }
             2 -> {
+                // Records / vault folder frame
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.14f, h * 0.26f),
+                    size = Size(w * 0.72f, h * 0.56f),
+                    cornerRadius = CornerRadius(3.5.dp.toPx()),
+                    style = stroke,
+                )
+                drawLine(tint, Offset(w * 0.14f, h * 0.42f), Offset(w * 0.86f, h * 0.42f), stroke.width)
+            }
+            3 -> {
                 // History timeline lines
                 drawLine(tint, Offset(w * 0.18f, h * 0.28f), Offset(w * 0.82f, h * 0.28f), stroke.width)
                 drawLine(tint, Offset(w * 0.18f, h * 0.52f), Offset(w * 0.72f, h * 0.52f), stroke.width)

@@ -13,6 +13,7 @@ import com.macbernardsoft.handled.data.CapturedSignalEntity
 import com.macbernardsoft.handled.data.HandledDatabase
 import com.macbernardsoft.handled.data.HandledSettingsStore
 import com.macbernardsoft.handled.extract.SignalExtractionPipeline
+import com.macbernardsoft.handled.records.ContactDirectorySync
 import com.macbernardsoft.handled.schedule.ScheduleCoordinator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -143,6 +144,12 @@ class SmsInboxObserver(
                 processed = false,
             )
             val id = signalDao.insert(entity)
+            ContactDirectorySync.recordSignalSender(
+                database = db,
+                sender = sender,
+                packageName = SMS_INBOX_PACKAGE_KEY,
+                timestampMillis = date,
+            )
             pipeline.processSignal(entity.copy(id = id))
         }
     }

@@ -3,6 +3,9 @@ package com.macbernardsoft.handled
 import android.app.Application
 import com.macbernardsoft.handled.data.AllowlistDefaults
 import com.macbernardsoft.handled.data.HandledDatabase
+import com.macbernardsoft.handled.records.ContactDirectorySync
+import com.macbernardsoft.handled.records.VaultStorageManager
+import com.macbernardsoft.handled.records.WeeklyDigestScheduler
 import com.macbernardsoft.handled.schedule.CalendarChangeObserver
 import com.macbernardsoft.handled.schedule.CalendarSyncRepository
 import com.macbernardsoft.handled.schedule.DailyBriefingScheduler
@@ -36,11 +39,14 @@ class HandledApplication : Application() {
         HandledNotificationChannels.ensureCreated(this)
         DailyBriefingScheduler.scheduleDailyBriefing(this)
         SurfaceRefreshScheduler.scheduleAll(this)
+        WeeklyDigestScheduler.scheduleSundayEvening(this)
+        VaultStorageManager(this).clearOldPreviews()
         calendarObserver.registerIfPermitted()
         smsInboxObserver.syncRegistration()
 
         applicationScope.launch {
             database.allowedPackageDao().insertIgnore(AllowlistDefaults.buildInitialList(this@HandledApplication))
+            ContactDirectorySync.backfillFromSignals(database)
             CalendarSyncRepository.syncReadOnly(this@HandledApplication)
             LockScreenTodayNotifier.refresh(this@HandledApplication)
             SurfaceRefreshReceiver.sendBroadcast(this@HandledApplication)

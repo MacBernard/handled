@@ -19,17 +19,25 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
+import com.macbernardsoft.handled.comm.DraftChannel
+import com.macbernardsoft.handled.comm.DraftLogRecorder
+import com.macbernardsoft.handled.comm.DraftOutcome
+import com.macbernardsoft.handled.comm.OutboundDraftSeed
+import com.macbernardsoft.handled.comm.OutboundIntentLauncher
+import com.macbernardsoft.handled.data.ExpenseEntity
 import com.macbernardsoft.handled.data.ExtractionLogExporter
 import com.macbernardsoft.handled.data.HandledDatabase
 import com.macbernardsoft.handled.data.HandledSettingsStore
 import com.macbernardsoft.handled.data.OnboardingPreferences
 import com.macbernardsoft.handled.data.ScheduledEntryEntity
 import com.macbernardsoft.handled.extract.PrecisionAnalytics
+import com.macbernardsoft.handled.records.VaultStorageManager
 import com.macbernardsoft.handled.schedule.ConflictAdvice
 import com.macbernardsoft.handled.schedule.ConflictOption
 import com.macbernardsoft.handled.schedule.HandledNotifier
 import com.macbernardsoft.handled.schedule.LockScreenTodayNotifier
 import com.macbernardsoft.handled.schedule.ScheduleCoordinator
+import com.macbernardsoft.handled.ui.components.CommunicationDraftSheet
 import com.macbernardsoft.handled.ui.components.ConflictResolutionSheet
 import com.macbernardsoft.handled.ui.components.EntryTimePickerDialog
 import com.macbernardsoft.handled.ui.components.QuickCaptureDialog
@@ -52,12 +60,15 @@ fun MainNavigation(
     onClearPendingDetail: () -> Unit = {},
     openQuickCapture: Boolean = false,
     onClearQuickCapture: () -> Unit = {},
+    openRecordsDigest: Boolean = false,
+    onClearOpenRecordsDigest: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val db = remember(context) { HandledDatabase.getInstance(context) }
     val settingsStore = remember(context) { HandledSettingsStore(context) }
     val coordinator = remember(context, db) { ScheduleCoordinator(context, database = db) }
+    val vaultManager = remember(context) { VaultStorageManager(context) }
     val settings by settingsStore.settings.collectAsStateWithLifecycle()
 
     val initialKey = remember(context) {
@@ -66,8 +77,10 @@ fun MainNavigation(
     val backStack = rememberNavBackStack(initialKey)
     var entryBeingEdited by remember { mutableStateOf<ScheduledEntryEntity?>(null) }
     var activeConflict by remember { mutableStateOf<Pair<ScheduledEntryEntity, ConflictAdvice>?>(null) }
+    var activeDraftSeed by remember { mutableStateOf<OutboundDraftSeed?>(null) }
     var entryDetail by remember { mutableStateOf<ScheduledEntryEntity?>(null) }
     var showQuickCaptureDialog by remember { mutableStateOf(false) }
+    var quickCaptureReceiptMode by remember { mutableStateOf(false) }
     var lastExportStatus by remember { mutableStateOf<String?>(null) }
 
     val weeklyCutoff = remember { System.currentTimeMillis() - PrecisionAnalytics.SEVEN_DAYS_MS }
@@ -151,6 +164,15 @@ fun MainNavigation(
                     onOpenConflictSheet = { entry ->
                         launchConflictSheet(entry, cantMakeIt = true)
                     },
+                    onOpenDraftSheet = { seed ->
+                        activeDraftSeed = seed
+                    },
+                    onOpenReceiptQuickCapture = {
+                        quickCaptureReceiptMode = true
+                        showQuickCaptureDialog = true
+                    },
+                    openRecordsDigest = openRecordsDigest,
+                    onClearOpenRecordsDigest = onClearOpenRecordsDigest,
                     onToggleLockScreenPlan = { enabled ->
                         scope.launch(Dispatchers.IO) {
                             if (enabled) {
@@ -177,7 +199,10 @@ fun MainNavigation(
                                     }
                                 }
                             },
-                            onOpenQuickCapture = { showQuickCaptureDialog = true },
+                            onOpenQuickCapture = {
+                                quickCaptureReceiptMode = false
+                                showQuickCaptureDialog = true
+                            },
                         )
                     },
                 )
@@ -299,6 +324,21 @@ fun MainNavigation(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    TextButton(
+                        onClick = {
+                            entryDetail = null
+                            activeDraftSeed = OutboundDraftSeed(
+                                activityId = detail.id,
+                                activityTitle = detail.title,
+                                person = detail.person,
+                                startMillis = detail.scheduledFor,
+                                location = detail.location,
+                                defaultChannel = DraftChannel.REPLY,
+                            )
+                        },
+                    ) {
+                        Text("Draft / Reply to ${detail.person.ifBlank { "contact" }}")
+                    }
                 }
             },
             confirmButton = {
@@ -324,14 +364,59 @@ fun MainNavigation(
         )
     }
 
+    val draftSeed = activeDraftSeed
+    if (draftSeed != null) {
+        CommunicationDraftSheet(
+            seed = draftSeed,
+            onDismissWithoutLogging = { activeDraftSeed = null },
+            onHandOffAndLog = { channel, recipient, subject, body, outcome ->
+                activeDraftSeed = null
+                OutboundIntentLauncher.launch(
+                    context = context,
+                    channel = channel,
+                    recipient = recipient,
+                    subject = subject,
+                    body = body,
+                    sourcePackage = draftSeed.sourcePackage,
+                )
+                scope.launch(Dispatchers.IO) {
+                    DraftLogRecorder.record(
+                        database = db,
+                        seed = draftSeed,
+                        channel = channel,
+                        finalRecipient = recipient,
+                        finalBody = body,
+                        outcome = outcome,
+                    )
+                }
+            },
+            onDiscardAndLog = { channel, recipient, body ->
+                activeDraftSeed = null
+                scope.launch(Dispatchers.IO) {
+                    DraftLogRecorder.record(
+                        database = db,
+                        seed = draftSeed,
+                        channel = channel,
+                        finalRecipient = recipient,
+                        finalBody = body,
+                        outcome = DraftOutcome.DISCARDED,
+                    )
+                }
+            },
+        )
+    }
+
     if (showQuickCaptureDialog) {
         QuickCaptureDialog(
+            initialReceiptMode = quickCaptureReceiptMode,
             onDismiss = {
                 showQuickCaptureDialog = false
+                quickCaptureReceiptMode = false
                 onClearQuickCapture()
             },
             onSave = { title, person, scheduledForMillis, linkedSignal ->
                 showQuickCaptureDialog = false
+                quickCaptureReceiptMode = false
                 onClearQuickCapture()
                 scope.launch(Dispatchers.IO) {
                     coordinator.addManualQuickCapture(
@@ -339,6 +424,35 @@ fun MainNavigation(
                         person = person,
                         scheduledForMillis = scheduledForMillis,
                         linkedSignal = linkedSignal,
+                    )
+                }
+            },
+            onSaveReceipt = { submission ->
+                showQuickCaptureDialog = false
+                quickCaptureReceiptMode = false
+                onClearQuickCapture()
+                scope.launch(Dispatchers.IO) {
+                    val vaultFileId = if (submission.saveToVault && submission.receiptImageUri != null) {
+                        vaultManager.importAndEncrypt(
+                            sourceUri = submission.receiptImageUri,
+                            category = "Receipt",
+                            fallbackName = "receipt_${submission.merchant.replace(Regex("[^a-zA-Z0-9]"), "_")}.jpg",
+                        )?.id
+                    } else {
+                        null
+                    }
+                    db.expenseDao().insert(
+                        ExpenseEntity(
+                            merchant = submission.merchant,
+                            amountCents = submission.amountCents,
+                            currency = submission.currency,
+                            expenseDateMillis = submission.expenseDateMillis,
+                            category = submission.category,
+                            rawOcrText = submission.rawOcrText,
+                            receiptVaultFileId = vaultFileId,
+                            notes = submission.notes.takeIf { it.isNotBlank() },
+                            createdAt = System.currentTimeMillis(),
+                        ),
                     )
                 }
             },

@@ -102,4 +102,7 @@ dependencies {
   // Glance home-screen & lock-screen widgets (Prompt F2 & F3)
   implementation(libs.androidx.glance.appwidget)
   implementation(libs.androidx.glance.material3)
+
+  // Bundled 100% on-device OCR for receipt capture (Prompt G3); INTERNET stripped in manifest
+  implementation(libs.mlkit.text.recognition)
 }

@@ -1,5 +1,6 @@
 package com.macbernardsoft.handled.ui.tabs
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -18,6 +20,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
+import com.macbernardsoft.handled.comm.DraftChannel
+import com.macbernardsoft.handled.comm.OutboundDraftSeed
 import com.macbernardsoft.handled.data.CalendarEventEntity
 import com.macbernardsoft.handled.data.ExtractionLogEntity
 import com.macbernardsoft.handled.data.ScheduledEntryEntity
@@ -51,6 +55,7 @@ fun HomeTab(
     onChangeTime: (ScheduledEntryEntity) -> Unit,
     onCantMakeIt: (ScheduledEntryEntity) -> Unit,
     onDismiss: (ScheduledEntryEntity) -> Unit,
+    onDraftMessage: (OutboundDraftSeed) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val unifiedItems = remember(confirmedEntries, calendarEvents, autoThreshold, logByEntryId) {
@@ -180,13 +185,28 @@ fun HomeTab(
                 }
                 items(section.items, key = { it.uniqueKey }) { item ->
                     val linkedEntry = item.scheduledEntry
+                    val linkedLog = linkedEntry?.let { logByEntryId[it.id] }
                     UnifiedActivityCard(
                         item = item,
-                        log = linkedEntry?.let { logByEntryId[it.id] },
+                        log = linkedLog,
                         onMarkDone = linkedEntry?.let { e -> { onMarkDone(e) } },
                         onChangeTime = linkedEntry?.let { e -> { onChangeTime(e) } },
                         onCantMakeIt = linkedEntry?.let { e -> { onCantMakeIt(e) } },
                         onDismiss = linkedEntry?.let { e -> { onDismiss(e) } },
+                        onDraftMessage = {
+                            onDraftMessage(
+                                OutboundDraftSeed(
+                                    activityId = linkedEntry?.id,
+                                    activityTitle = item.title,
+                                    person = item.person.orEmpty(),
+                                    startMillis = item.startMillis,
+                                    location = item.location,
+                                    originalSignalText = linkedLog?.inputText,
+                                    sourcePackage = linkedLog?.packageName,
+                                    defaultChannel = if (linkedLog != null) DraftChannel.REPLY else DraftChannel.EMAIL,
+                                ),
+                            )
+                        },
                     )
                 }
             }
@@ -202,6 +222,7 @@ private fun UnifiedActivityCard(
     onChangeTime: (() -> Unit)?,
     onCantMakeIt: (() -> Unit)?,
     onDismiss: (() -> Unit)?,
+    onDraftMessage: () -> Unit,
 ) {
     val timeLabel = remember(item.startMillis) {
         HandledNotifier.formatHumanTime(item.startMillis)
@@ -263,11 +284,14 @@ private fun UnifiedActivityCard(
         if (onMarkDone != null && onChangeTime != null && onCantMakeIt != null && onDismiss != null) {
             Spacer(modifier = Modifier.height(14.dp))
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 HandledPrimaryButton(text = "Done", onClick = onMarkDone)
+                HandledSecondaryButton(text = "Reply / Draft", onClick = onDraftMessage)
                 HandledSecondaryButton(text = "Change", onClick = onChangeTime)
                 TextButton(onClick = onCantMakeIt) {
                     Text("Can't make it", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -277,12 +301,19 @@ private fun UnifiedActivityCard(
                 }
             }
         } else {
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "Read-only calendar event",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Read-only calendar event",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                HandledSecondaryButton(text = "Draft message", onClick = onDraftMessage)
+            }
         }
     }
 }

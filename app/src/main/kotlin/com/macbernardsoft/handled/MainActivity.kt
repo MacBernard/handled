@@ -19,6 +19,7 @@ class MainActivity : ComponentActivity() {
     private var pendingConflictEntryId by mutableStateOf<Long?>(null)
     private var pendingDetailEntryId by mutableStateOf<Long?>(null)
     private var openQuickCapture by mutableStateOf(false)
+    private var openRecordsDigest by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,6 +41,8 @@ class MainActivity : ComponentActivity() {
                         onClearPendingDetail = { pendingDetailEntryId = null },
                         openQuickCapture = openQuickCapture,
                         onClearQuickCapture = { openQuickCapture = false },
+                        openRecordsDigest = openRecordsDigest,
+                        onClearOpenRecordsDigest = { openRecordsDigest = false },
                     )
                 }
             }
@@ -66,6 +69,9 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(EXTRA_OPEN_QUICK_CAPTURE, false)) {
             openQuickCapture = true
         }
+        if (intent.getBooleanExtra(EXTRA_OPEN_RECORDS_DIGEST, false)) {
+            openRecordsDigest = true
+        }
     }
 
     companion object {
@@ -73,5 +79,6 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_CONFLICT_ENTRY_ID = "com.macbernardsoft.handled.EXTRA_CONFLICT_ENTRY_ID"
         const val EXTRA_DETAIL_ENTRY_ID = "com.macbernardsoft.handled.EXTRA_DETAIL_ENTRY_ID"
         const val EXTRA_OPEN_QUICK_CAPTURE = "com.macbernardsoft.handled.EXTRA_OPEN_QUICK_CAPTURE"
+        const val EXTRA_OPEN_RECORDS_DIGEST = "com.macbernardsoft.handled.EXTRA_OPEN_RECORDS_DIGEST"
     }
 }

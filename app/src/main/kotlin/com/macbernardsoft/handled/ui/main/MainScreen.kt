@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +38,7 @@ import androidx.navigation3.runtime.NavKey
 import com.macbernardsoft.handled.DebugSignals
 import com.macbernardsoft.handled.Diagnostics
 import com.macbernardsoft.handled.HandledApplication
+import com.macbernardsoft.handled.comm.OutboundDraftSeed
 import com.macbernardsoft.handled.data.AllowedPackageEntity
 import com.macbernardsoft.handled.data.DefaultDataRepository
 import com.macbernardsoft.handled.data.ExtractionLogEntity
@@ -45,6 +47,11 @@ import com.macbernardsoft.handled.data.HandledSettingsStore
 import com.macbernardsoft.handled.data.OnboardingPreferences
 import com.macbernardsoft.handled.data.ScheduledEntryEntity
 import com.macbernardsoft.handled.extract.PrecisionAnalytics
+import com.macbernardsoft.handled.records.ContactDirectorySync
+import com.macbernardsoft.handled.records.RecordsExporter
+import com.macbernardsoft.handled.records.VaultStorageManager
+import com.macbernardsoft.handled.records.WeeklyDigestAnalyzer
+import com.macbernardsoft.handled.records.WeeklyDigestScheduler
 import com.macbernardsoft.handled.schedule.CalendarSyncRepository
 import com.macbernardsoft.handled.schedule.DailyBriefingScheduler
 import com.macbernardsoft.handled.schedule.ScheduleCoordinator
@@ -56,6 +63,7 @@ import com.macbernardsoft.handled.ui.components.HandledChip
 import com.macbernardsoft.handled.ui.components.HandledNavTab
 import com.macbernardsoft.handled.ui.tabs.HistoryTab
 import com.macbernardsoft.handled.ui.tabs.HomeTab
+import com.macbernardsoft.handled.ui.tabs.RecordsTab
 import com.macbernardsoft.handled.ui.tabs.ReviewTab
 import com.macbernardsoft.handled.ui.tabs.SettingsTab
 import com.macbernardsoft.handled.ui.theme.ConfidenceHighDot
@@ -63,6 +71,7 @@ import com.macbernardsoft.handled.ui.theme.FlagshipError
 import com.macbernardsoft.handled.ui.theme.WordmarkTextStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -72,6 +81,10 @@ fun MainScreen(
     modifier: Modifier = Modifier,
     historyHeaderContent: @Composable (() -> Unit)? = null,
     onOpenConflictSheet: (ScheduledEntryEntity) -> Unit = {},
+    onOpenDraftSheet: (OutboundDraftSeed) -> Unit = {},
+    onOpenReceiptQuickCapture: () -> Unit = {},
+    openRecordsDigest: Boolean = false,
+    onClearOpenRecordsDigest: () -> Unit = {},
     onToggleLockScreenPlan: (Boolean) -> Unit = {},
     viewModel: MainScreenViewModel = viewModel { MainScreenViewModel(DefaultDataRepository()) },
 ) {
@@ -81,6 +94,7 @@ fun MainScreen(
     val settingsStore = remember(context) { HandledSettingsStore(context) }
     val onboardingPrefs = remember(context) { OnboardingPreferences(context) }
     val coordinator = remember(context, db) { ScheduleCoordinator(context, database = db) }
+    val vaultManager = remember(context) { VaultStorageManager(context) }
 
     var snapshot by remember {
         mutableStateOf(
@@ -94,6 +108,7 @@ fun MainScreen(
         app?.calendarObserver?.registerIfPermitted()
         app?.smsInboxObserver?.syncRegistration()
         scope.launch(Dispatchers.IO) {
+            ContactDirectorySync.backfillFromSignals(db)
             CalendarSyncRepository.syncReadOnly(context)
             SurfaceRefreshReceiver.sendBroadcast(context)
         }
@@ -113,9 +128,25 @@ fun MainScreen(
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val extractionLogs by remember(db) { db.extractionLogDao().observeLatest(200) }
         .collectAsStateWithLifecycle(initialValue = emptyList())
+    val recentSignals by remember(db) { db.capturedSignalDao().observeLatest(200) }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val expenses by remember(db) { db.expenseDao().observeAll() }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val vaultFiles by remember(db) { db.vaultFileDao().observeAll() }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val contacts by remember(db) { db.contactDao().observeAll() }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
     val allowedPackages by remember(db) { db.allowedPackageDao().observeAll() }
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val settings by settingsStore.settings.collectAsStateWithLifecycle()
+
+    val weeklyDigest = remember(confirmedEntries, provisionalEntries, extractionLogs, recentSignals) {
+        WeeklyDigestAnalyzer.buildDigest(
+            scheduledEntries = confirmedEntries + provisionalEntries,
+            extractionLogs = extractionLogs,
+            recentSignals = recentSignals,
+        )
+    }
 
     val weeklyCutoff = remember { System.currentTimeMillis() - PrecisionAnalytics.SEVEN_DAYS_MS }
     val weeklyCaughtCount = remember(extractionLogs, weeklyCutoff) {
@@ -136,7 +167,17 @@ fun MainScreen(
     val enabledAppCount = remember(allowedPackages) { allowedPackages.count { it.enabled } }
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var recordsSubSection by rememberSaveable { mutableIntStateOf(0) }
     var entryBeingRescheduled by remember { mutableStateOf<ScheduledEntryEntity?>(null) }
+    var lastExpenseExportStatus by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(openRecordsDigest) {
+        if (openRecordsDigest) {
+            selectedTab = 2
+            recordsSubSection = 0
+            onClearOpenRecordsDigest()
+        }
+    }
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     when (val state = uiState) {
@@ -157,6 +198,7 @@ fun MainScreen(
             val navTabs = listOf(
                 HandledNavTab("Home"),
                 HandledNavTab("Review", badgeCount = provisionalEntries.size),
+                HandledNavTab("Records", badgeCount = weeklyDigest.billFlags.size + weeklyDigest.unsentDrafts.size),
                 HandledNavTab("History"),
                 HandledNavTab("Settings"),
             )
@@ -212,6 +254,7 @@ fun MainScreen(
                             onDismiss = { entry ->
                                 scope.launch(Dispatchers.IO) { coordinator.dismissAndVeto(entry.id) }
                             },
+                            onDraftMessage = onOpenDraftSheet,
                         )
                         1 -> ReviewTab(
                             provisionalEntries = provisionalEntries,
@@ -223,8 +266,81 @@ fun MainScreen(
                             onDismissVeto = { entry ->
                                 scope.launch(Dispatchers.IO) { coordinator.dismissAndVeto(entry.id) }
                             },
+                            onDraftMessage = onOpenDraftSheet,
                         )
-                        2 -> HistoryTab(
+                        2 -> RecordsTab(
+                            initialSectionIndex = recordsSubSection,
+                            digest = weeklyDigest,
+                            expenses = expenses,
+                            vaultFiles = vaultFiles,
+                            contacts = contacts,
+                            linkableActivities = confirmedEntries + provisionalEntries,
+                            lastExportStatus = lastExpenseExportStatus,
+                            onOpenReceiptCapture = onOpenReceiptQuickCapture,
+                            onExportExpensesCsv = {
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        RecordsExporter.exportCsvToDownloads(context, db.expenseDao().getAll())
+                                    }
+                                    lastExpenseExportStatus = if (result.success) {
+                                        "Exported ${result.recordCount} expense(s) to ${result.displayLocation}"
+                                    } else {
+                                        "CSV export failed: ${result.errorMessage}"
+                                    }
+                                }
+                            },
+                            onExportExpensesJson = {
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        RecordsExporter.exportJsonToDownloads(context, db.expenseDao().getAll())
+                                    }
+                                    lastExpenseExportStatus = if (result.success) {
+                                        "Exported ${result.recordCount} expense(s) to ${result.displayLocation}"
+                                    } else {
+                                        "JSON export failed: ${result.errorMessage}"
+                                    }
+                                }
+                            },
+                            onDeleteExpense = { id ->
+                                scope.launch(Dispatchers.IO) { db.expenseDao().deleteById(id) }
+                            },
+                            onImportVaultFile = { uri ->
+                                scope.launch(Dispatchers.IO) {
+                                    vaultManager.importAndEncrypt(uri)
+                                }
+                            },
+                            onOpenVaultFile = { file ->
+                                scope.launch(Dispatchers.IO) {
+                                    vaultManager.openDecryptedPreview(file)
+                                }
+                            },
+                            onLinkVaultFile = { file, activity ->
+                                scope.launch(Dispatchers.IO) {
+                                    db.vaultFileDao().updateLink(
+                                        id = file.id,
+                                        activityId = activity?.id,
+                                        activityTitle = activity?.title,
+                                    )
+                                }
+                            },
+                            onDeleteVaultFile = { file ->
+                                scope.launch(Dispatchers.IO) { vaultManager.deleteVaultFile(file) }
+                            },
+                            onUpdateContactNotes = { key, notes ->
+                                scope.launch(Dispatchers.IO) { db.contactDao().updateNotes(key, notes) }
+                            },
+                            onDraftMessage = onOpenDraftSheet,
+                            onConfirmDigestEntry = { entry ->
+                                scope.launch(Dispatchers.IO) { coordinator.confirmEntry(entry.id) }
+                            },
+                            onMarkDigestEntryDone = { entry ->
+                                scope.launch(Dispatchers.IO) { coordinator.markDone(entry.id) }
+                            },
+                            onPreviewSundayDigestNotification = {
+                                WeeklyDigestScheduler.triggerNow(context)
+                            },
+                        )
+                        3 -> HistoryTab(
                             logs = extractionLogs,
                             headerContent = historyHeaderContent,
                         )

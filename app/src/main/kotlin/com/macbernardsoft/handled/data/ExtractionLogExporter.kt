@@ -23,10 +23,13 @@ data class JsonlExportResult(
 object ExtractionLogExporter {
     fun formatAsJsonl(logs: List<ExtractionLogEntity>): String {
         return logs.joinToString(separator = "\n") { log ->
-            val recordType = if (log.outcome == ExtractionLogEntity.OUTCOME_VETOED) {
-                "veto"
-            } else {
-                "extraction"
+            val recordType = when (log.outcome) {
+                ExtractionLogEntity.OUTCOME_VETOED -> "veto"
+                ExtractionLogEntity.OUTCOME_DRAFT_SENT,
+                ExtractionLogEntity.OUTCOME_DRAFT_EDITED,
+                ExtractionLogEntity.OUTCOME_DRAFT_DISCARDED,
+                -> "draft"
+                else -> "extraction"
             }
             buildString {
                 append('{')
@@ -45,11 +48,22 @@ object ExtractionLogExporter {
                 append("\"outcome\":\"").append(escapeJson(log.outcome)).append("\",")
                 append("\"reasoning\":\"").append(escapeJson(log.reasoning)).append("\",")
                 append("\"scheduled_entry_id\":").append(log.scheduledEntryId?.toString() ?: "null").append(',')
+                append("\"activity_id\":").append(log.scheduledEntryId?.toString() ?: "null").append(',')
                 append("\"chosen_option\":")
                 if (log.chosenOption != null) append('"').append(escapeJson(log.chosenOption)).append('"') else append("null")
                 append(',')
                 append("\"ai_recommendation\":")
                 if (log.aiRecommendation != null) append('"').append(escapeJson(log.aiRecommendation)).append('"') else append("null")
+                append(',')
+                append("\"channel\":")
+                if (log.draftChannel != null) append('"').append(escapeJson(log.draftChannel)).append('"') else append("null")
+                append(',')
+                append("\"recipient_hash\":")
+                if (log.recipientHash != null) append('"').append(escapeJson(log.recipientHash)).append('"') else append("null")
+                append(',')
+                append("\"drafted_at\":").append(log.draftedAt?.toString() ?: "null").append(',')
+                append("\"draft_outcome\":")
+                if (log.draftOutcome != null) append('"').append(escapeJson(log.draftOutcome)).append('"') else append("null")
                 append(',')
                 append("\"created_at\":").append(log.createdAt)
                 append('}')

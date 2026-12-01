@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.macbernardsoft.handled.records.WeeklyDigestScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,6 +29,7 @@ class BootRescheduleReceiver : BroadcastReceiver() {
             try {
                 DailyBriefingScheduler.scheduleDailyBriefing(appContext)
                 SurfaceRefreshScheduler.scheduleAll(appContext)
+                WeeklyDigestScheduler.scheduleSundayEvening(appContext)
                 CalendarSyncRepository.syncReadOnly(appContext)
                 ScheduleCoordinator(appContext).rescheduleAllFutureConfirmed()
                 LockScreenTodayNotifier.refresh(appContext)

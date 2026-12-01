@@ -11,6 +11,7 @@ object HandledNotificationChannels {
     const val CHANNEL_BRIEFING = "handled_daily_briefing_v1"
     const val CHANNEL_CONFLICT = "handled_conflict_counselor_v1"
     const val CHANNEL_LOCKSCREEN_TODAY = "handled_lockscreen_today_v1"
+    const val CHANNEL_WEEKLY_DIGEST = "handled_weekly_digest_v1"
 
     fun ensureCreated(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -60,6 +61,13 @@ object HandledNotificationChannels {
                 setSound(null, null)
                 enableVibration(false)
                 setShowBadge(false)
+            },
+            NotificationChannel(
+                CHANNEL_WEEKLY_DIGEST,
+                "Sunday pending digest",
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                description = "Weekly Sunday evening review of unanswered commitments, unsent drafts, and bill flags."
             },
         )
         manager.createNotificationChannels(channels)

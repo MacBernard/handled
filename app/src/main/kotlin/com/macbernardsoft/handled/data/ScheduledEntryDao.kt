@@ -14,6 +14,9 @@ interface ScheduledEntryDao {
     @Query("SELECT * FROM scheduled_entries WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): ScheduledEntryEntity?
 
+    @Query("SELECT * FROM scheduled_entries ORDER BY scheduled_for DESC")
+    suspend fun getAll(): List<ScheduledEntryEntity>
+
     @Query(
         """
         SELECT * FROM scheduled_entries

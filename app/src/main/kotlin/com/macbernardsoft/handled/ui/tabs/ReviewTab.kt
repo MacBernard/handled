@@ -1,5 +1,6 @@
 package com.macbernardsoft.handled.ui.tabs
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -17,6 +19,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.macbernardsoft.handled.comm.DraftChannel
+import com.macbernardsoft.handled.comm.OutboundDraftSeed
 import com.macbernardsoft.handled.data.ExtractionLogEntity
 import com.macbernardsoft.handled.data.ScheduledEntryEntity
 import com.macbernardsoft.handled.schedule.HandledNotifier
@@ -35,6 +39,7 @@ fun ReviewTab(
     onConfirm: (ScheduledEntryEntity) -> Unit,
     onChangeTime: (ScheduledEntryEntity) -> Unit,
     onDismissVeto: (ScheduledEntryEntity) -> Unit,
+    onDraftMessage: (OutboundDraftSeed) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -60,12 +65,27 @@ fun ReviewTab(
             }
         } else {
             items(provisionalEntries, key = { it.id }) { entry ->
+                val linkedLog = logByEntryId[entry.id]
                 ProvisionalEntryCard(
                     entry = entry,
-                    log = logByEntryId[entry.id],
+                    log = linkedLog,
                     onConfirm = { onConfirm(entry) },
                     onChangeTime = { onChangeTime(entry) },
                     onDismissVeto = { onDismissVeto(entry) },
+                    onDraftMessage = {
+                        onDraftMessage(
+                            OutboundDraftSeed(
+                                activityId = entry.id,
+                                activityTitle = entry.title,
+                                person = entry.person,
+                                startMillis = entry.scheduledFor,
+                                location = entry.location,
+                                originalSignalText = linkedLog?.inputText,
+                                sourcePackage = linkedLog?.packageName,
+                                defaultChannel = DraftChannel.REPLY,
+                            ),
+                        )
+                    },
                 )
             }
         }
@@ -79,6 +99,7 @@ private fun ProvisionalEntryCard(
     onConfirm: () -> Unit,
     onChangeTime: () -> Unit,
     onDismissVeto: () -> Unit,
+    onDraftMessage: () -> Unit,
 ) {
     val timeLabel = remember(entry.scheduledFor) {
         HandledNotifier.formatHumanTime(entry.scheduledFor)
@@ -94,7 +115,9 @@ private fun ProvisionalEntryCard(
 
     HandledCard {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -128,12 +151,15 @@ private fun ProvisionalEntryCard(
         Spacer(modifier = Modifier.height(14.dp))
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             HandledPrimaryButton(text = "Yes", onClick = onConfirm)
             HandledSecondaryButton(text = "Change", onClick = onChangeTime)
+            HandledSecondaryButton(text = "Reply", onClick = onDraftMessage)
             TextButton(onClick = onDismissVeto) {
                 Text("Dismiss", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

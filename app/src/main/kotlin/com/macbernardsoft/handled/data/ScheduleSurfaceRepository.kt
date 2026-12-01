@@ -45,12 +45,20 @@ class ScheduleSurfaceRepository(
         val calEvents = database.calendarEventDao()
             .getInRange(fromMillis = nowMillis, toMillis = endOfDay)
 
+        val travelItineraries = database.travelDao()
+            .getAllItineraries()
+            .filter { itin ->
+                (itin.departureMillis in nowMillis until endOfDay) ||
+                    (itin.returnMillis != null && itin.returnMillis in nowMillis until endOfDay)
+            }
+
         val merged = UnifiedActivityMerger.merge(
             scheduledEntries = entries,
             calendarEvents = calEvents,
             autoThreshold = autoThreshold,
             zoneId = zoneId,
-        )
+            travelItineraries = travelItineraries,
+        ).filter { it.startMillis in nowMillis until endOfDay }
 
         return merged
             .take(maxItems)

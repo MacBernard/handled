@@ -25,6 +25,7 @@ import com.macbernardsoft.handled.comm.OutboundDraftSeed
 import com.macbernardsoft.handled.data.CalendarEventEntity
 import com.macbernardsoft.handled.data.ExtractionLogEntity
 import com.macbernardsoft.handled.data.ScheduledEntryEntity
+import com.macbernardsoft.handled.data.TravelItineraryEntity
 import com.macbernardsoft.handled.schedule.HandledNotifier
 import com.macbernardsoft.handled.schedule.UnifiedActivity
 import com.macbernardsoft.handled.schedule.UnifiedActivityMerger
@@ -34,6 +35,7 @@ import com.macbernardsoft.handled.ui.components.HandledPrimaryButton
 import com.macbernardsoft.handled.ui.components.HandledSecondaryButton
 import com.macbernardsoft.handled.ui.components.ReasoningDisclosureChip
 import com.macbernardsoft.handled.ui.components.TabularStatItem
+import com.macbernardsoft.handled.ui.components.TravelSheetTab
 import com.macbernardsoft.handled.ui.theme.ConfidenceHighDot
 import com.macbernardsoft.handled.ui.theme.ConfidenceLowDot
 import com.macbernardsoft.handled.ui.theme.FlagshipError
@@ -43,6 +45,7 @@ import kotlin.math.roundToInt
 fun HomeTab(
     confirmedEntries: List<ScheduledEntryEntity>,
     calendarEvents: List<CalendarEventEntity>,
+    travelItineraries: List<TravelItineraryEntity> = emptyList(),
     autoThreshold: Float,
     provisionalCount: Int,
     weeklyCaughtCount: Int,
@@ -56,9 +59,11 @@ fun HomeTab(
     onCantMakeIt: (ScheduledEntryEntity) -> Unit,
     onDismiss: (ScheduledEntryEntity) -> Unit,
     onDraftMessage: (OutboundDraftSeed) -> Unit = {},
+    onOpenTravelAction: (item: UnifiedActivity, rawSignalText: String?, initialTab: TravelSheetTab) -> Unit = { _, _, _ -> },
+    onBookTravel: (item: UnifiedActivity, rawSignalText: String?) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
-    val unifiedItems = remember(confirmedEntries, calendarEvents, autoThreshold, logByEntryId) {
+    val unifiedItems = remember(confirmedEntries, calendarEvents, travelItineraries, autoThreshold, logByEntryId) {
         UnifiedActivityMerger.merge(
             scheduledEntries = confirmedEntries,
             calendarEvents = calendarEvents,
@@ -76,6 +81,7 @@ fun HomeTab(
                 }
                 "${entry.person}, $appLabel"
             },
+            travelItineraries = travelItineraries,
         )
     }
 
@@ -207,6 +213,18 @@ fun HomeTab(
                                 ),
                             )
                         },
+                        onTravelItinerary = {
+                            onOpenTravelAction(item, linkedLog?.inputText, TravelSheetTab.ITINERARY)
+                        },
+                        onTravelHold = {
+                            onOpenTravelAction(item, linkedLog?.inputText, TravelSheetTab.HOLDS)
+                        },
+                        onTravelChecklist = {
+                            onOpenTravelAction(item, linkedLog?.inputText, TravelSheetTab.CHECKLIST)
+                        },
+                        onTravelBook = {
+                            onBookTravel(item, linkedLog?.inputText)
+                        },
                     )
                 }
             }
@@ -223,6 +241,10 @@ private fun UnifiedActivityCard(
     onCantMakeIt: (() -> Unit)?,
     onDismiss: (() -> Unit)?,
     onDraftMessage: () -> Unit,
+    onTravelItinerary: () -> Unit,
+    onTravelHold: () -> Unit,
+    onTravelChecklist: () -> Unit,
+    onTravelBook: () -> Unit,
 ) {
     val timeLabel = remember(item.startMillis) {
         HandledNotifier.formatHumanTime(item.startMillis)
@@ -279,6 +301,35 @@ private fun UnifiedActivityCard(
                 sourceLabel = "${item.sourceBadgeText} · ${log.engineName}",
                 confidencePct = pct,
             )
+        }
+
+        if (item.isTravel) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                HandledChip(
+                    text = if (item.travelItinerary != null) "Itinerary" else "Build itinerary",
+                    dotColor = ConfidenceHighDot,
+                    onClick = onTravelItinerary,
+                )
+                HandledChip(
+                    text = if (item.travelItinerary?.holdsScheduled == true) "Travel hold · On" else "Travel hold",
+                    dotColor = if (item.travelItinerary?.holdsScheduled == true) ConfidenceHighDot else null,
+                    onClick = onTravelHold,
+                )
+                HandledChip(
+                    text = "Prep checklist",
+                    onClick = onTravelChecklist,
+                )
+                HandledChip(
+                    text = "Book",
+                    onClick = onTravelBook,
+                )
+            }
         }
 
         if (onMarkDone != null && onChangeTime != null && onCantMakeIt != null && onDismiss != null) {

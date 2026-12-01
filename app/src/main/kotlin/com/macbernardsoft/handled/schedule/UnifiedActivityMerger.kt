@@ -2,14 +2,16 @@ package com.macbernardsoft.handled.schedule
 
 import com.macbernardsoft.handled.data.CalendarEventEntity
 import com.macbernardsoft.handled.data.ScheduledEntryEntity
+import com.macbernardsoft.handled.data.TravelItineraryEntity
+import com.macbernardsoft.handled.travel.TravelExtractor
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.abs
 
 /**
- * Prompt F4: Unified activity item combining caught commitments, manual quick-captures,
- * and read-only user calendar events into one deduplicated timeline.
+ * Prompt F4 + G2: Unified activity item combining caught commitments, manual quick-captures,
+ * read-only user calendar events, and structured Travel itineraries into one deduplicated timeline.
  */
 data class UnifiedActivity(
     val uniqueKey: String,
@@ -23,8 +25,10 @@ data class UnifiedActivity(
     val sourceTags: List<String>,
     val isFromCalendar: Boolean,
     val isManual: Boolean,
+    val isTravel: Boolean = false,
     val scheduledEntry: ScheduledEntryEntity? = null,
     val calendarEvent: CalendarEventEntity? = null,
+    val travelItinerary: TravelItineraryEntity? = null,
 ) {
     val sourceBadgeText: String
         get() = sourceTags.joinToString(" · ")
@@ -50,23 +54,41 @@ object UnifiedActivityMerger {
             if (entry.isManualCapture) "Manual" else entry.person.ifBlank { "Caught" }
         },
         zoneId: ZoneId = ZoneId.systemDefault(),
+        travelItineraries: List<TravelItineraryEntity> = emptyList(),
     ): List<UnifiedActivity> {
         val activeScheduled = scheduledEntries.filter {
             it.status == ScheduledEntryEntity.STATUS_CONFIRMED ||
                 it.status == ScheduledEntryEntity.STATUS_PROVISIONAL
         }
         val matchedCalendarKeys = mutableSetOf<String>()
+        val linkedItineraryIds = mutableSetOf<Long>()
+        val itineraryByActivityId = travelItineraries
+            .mapNotNull { it.linkedActivityId?.let { id -> id to it } }
+            .toMap()
         val result = mutableListOf<UnifiedActivity>()
 
-        // 1. Add all caught/manual entries, merging with any matching calendar event (same day, <=15m, fuzzy title).
+        // 1. Add all caught/manual entries, merging with any matching calendar event (same day, <=15m, fuzzy title)
+        //    and tagging Travel commitments/itineraries cleanly.
         activeScheduled.forEach { entry ->
             val matchedCal = calendarEvents.firstOrNull { cal ->
                 cal.eventKey !in matchedCalendarKeys &&
                     isSameDayAndWithin15Minutes(entry.scheduledFor, cal.startMillis, zoneId) &&
                     isFuzzyTitleMatch(entry.title, cal.title)
             }
+            val matchedItinerary = itineraryByActivityId[entry.id]
+            if (matchedItinerary != null) {
+                linkedItineraryIds += matchedItinerary.id
+            }
+            val isTravel = matchedItinerary != null ||
+                TravelExtractor.isTravelCommitment(
+                    title = entry.title,
+                    location = entry.location ?: matchedCal?.location,
+                )
 
             val tags = mutableListOf<String>()
+            if (isTravel) {
+                tags += "Travel"
+            }
             if (entry.isManualCapture) {
                 tags += "Manual"
             } else {
@@ -83,22 +105,29 @@ object UnifiedActivityMerger {
                 person = entry.person.takeIf { it.isNotBlank() },
                 startMillis = entry.scheduledFor,
                 durationMinutes = entry.durationMinutes,
-                location = entry.location ?: matchedCal?.location,
+                location = entry.location ?: matchedCal?.location ?: matchedItinerary?.destination,
                 confidence = if (matchedCal != null) maxOf(entry.confidence, 0.95f) else entry.confidence,
                 isHighConfidence = matchedCal != null || entry.confidence >= autoThreshold,
                 sourceTags = tags.distinct(),
                 isFromCalendar = matchedCal != null,
                 isManual = entry.isManualCapture,
+                isTravel = isTravel,
                 scheduledEntry = entry,
                 calendarEvent = matchedCal,
+                travelItinerary = matchedItinerary,
             )
         }
 
-        // 2. Add remaining unmatched user calendar events tagged "From your calendar".
+        // 2. Add remaining unmatched user calendar events tagged "From your calendar" (and "Travel" when applicable).
         calendarEvents
             .filter { it.eventKey !in matchedCalendarKeys }
             .forEach { cal ->
                 val durMins = ((cal.endMillis - cal.startMillis) / 60_000L).toInt().coerceAtLeast(30)
+                val isTravel = TravelExtractor.isTravelCommitment(cal.title, cal.location)
+                val tags = buildList {
+                    if (isTravel) add("Travel")
+                    add("From your calendar")
+                }
                 result += UnifiedActivity(
                     uniqueKey = "cal_${cal.eventKey}",
                     title = cal.title,
@@ -108,13 +137,53 @@ object UnifiedActivityMerger {
                     location = cal.location,
                     confidence = 1.0f,
                     isHighConfidence = true,
-                    sourceTags = listOf("From your calendar"),
+                    sourceTags = tags,
                     isFromCalendar = true,
                     isManual = false,
+                    isTravel = isTravel,
                     scheduledEntry = null,
                     calendarEvent = cal,
                 )
             }
+
+        // 3. Add standalone travel itineraries & return-home legs tagged "Travel".
+        travelItineraries.forEach { itin ->
+            if (itin.id !in linkedItineraryIds) {
+                result += UnifiedActivity(
+                    uniqueKey = "travel_out_${itin.id}",
+                    title = itin.tripTitle,
+                    person = null,
+                    startMillis = itin.departureMillis,
+                    durationMinutes = 120,
+                    location = itin.destination,
+                    confidence = 1.0f,
+                    isHighConfidence = true,
+                    sourceTags = listOf("Travel"),
+                    isFromCalendar = false,
+                    isManual = false,
+                    isTravel = true,
+                    travelItinerary = itin,
+                )
+            }
+            val retMillis = itin.returnMillis
+            if (retMillis != null && retMillis > itin.departureMillis) {
+                result += UnifiedActivity(
+                    uniqueKey = "travel_ret_${itin.id}",
+                    title = "Return: ${itin.destination} → ${itin.origin}",
+                    person = null,
+                    startMillis = retMillis,
+                    durationMinutes = 120,
+                    location = itin.origin,
+                    confidence = 1.0f,
+                    isHighConfidence = true,
+                    sourceTags = listOf("Travel"),
+                    isFromCalendar = false,
+                    isManual = false,
+                    isTravel = true,
+                    travelItinerary = itin,
+                )
+            }
+        }
 
         return result.sortedBy { it.startMillis }
     }

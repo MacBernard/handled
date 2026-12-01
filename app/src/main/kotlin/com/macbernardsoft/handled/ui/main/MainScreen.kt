@@ -56,11 +56,13 @@ import com.macbernardsoft.handled.schedule.CalendarSyncRepository
 import com.macbernardsoft.handled.schedule.DailyBriefingScheduler
 import com.macbernardsoft.handled.schedule.ScheduleCoordinator
 import com.macbernardsoft.handled.schedule.SurfaceRefreshReceiver
+import com.macbernardsoft.handled.schedule.UnifiedActivity
 import com.macbernardsoft.handled.signals.HandledPermissionInspector
 import com.macbernardsoft.handled.ui.components.EntryTimePickerDialog
 import com.macbernardsoft.handled.ui.components.HandledBottomNavBar
 import com.macbernardsoft.handled.ui.components.HandledChip
 import com.macbernardsoft.handled.ui.components.HandledNavTab
+import com.macbernardsoft.handled.ui.components.TravelSheetTab
 import com.macbernardsoft.handled.ui.tabs.HistoryTab
 import com.macbernardsoft.handled.ui.tabs.HomeTab
 import com.macbernardsoft.handled.ui.tabs.RecordsTab
@@ -82,6 +84,8 @@ fun MainScreen(
     historyHeaderContent: @Composable (() -> Unit)? = null,
     onOpenConflictSheet: (ScheduledEntryEntity) -> Unit = {},
     onOpenDraftSheet: (OutboundDraftSeed) -> Unit = {},
+    onOpenTravelSheet: (item: UnifiedActivity, rawSignalText: String?, initialTab: TravelSheetTab) -> Unit = { _, _, _ -> },
+    onBookTravel: (item: UnifiedActivity, rawSignalText: String?) -> Unit = { _, _ -> },
     onOpenReceiptQuickCapture: () -> Unit = {},
     openRecordsDigest: Boolean = false,
     onClearOpenRecordsDigest: () -> Unit = {},
@@ -123,6 +127,8 @@ fun MainScreen(
     val confirmedEntries by remember(db) { db.scheduledEntryDao().observeConfirmed() }
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val calendarEvents by remember(db, startOfToday) { db.calendarEventDao().observeFrom(startOfToday) }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val travelItineraries by remember(db) { db.travelDao().observeItineraries() }
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val provisionalEntries by remember(db) { db.scheduledEntryDao().observeProvisional() }
         .collectAsStateWithLifecycle(initialValue = emptyList())
@@ -238,6 +244,7 @@ fun MainScreen(
                         0 -> HomeTab(
                             confirmedEntries = confirmedEntries,
                             calendarEvents = calendarEvents,
+                            travelItineraries = travelItineraries,
                             autoThreshold = settings.autoConfirmThreshold,
                             provisionalCount = provisionalEntries.size,
                             weeklyCaughtCount = weeklyCaughtCount,
@@ -255,6 +262,8 @@ fun MainScreen(
                                 scope.launch(Dispatchers.IO) { coordinator.dismissAndVeto(entry.id) }
                             },
                             onDraftMessage = onOpenDraftSheet,
+                            onOpenTravelAction = onOpenTravelSheet,
+                            onBookTravel = onBookTravel,
                         )
                         1 -> ReviewTab(
                             provisionalEntries = provisionalEntries,

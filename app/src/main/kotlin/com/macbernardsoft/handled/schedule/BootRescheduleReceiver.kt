@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.macbernardsoft.handled.records.WeeklyDigestScheduler
+import com.macbernardsoft.handled.travel.TravelCoordinator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,6 +33,7 @@ class BootRescheduleReceiver : BroadcastReceiver() {
                 WeeklyDigestScheduler.scheduleSundayEvening(appContext)
                 CalendarSyncRepository.syncReadOnly(appContext)
                 ScheduleCoordinator(appContext).rescheduleAllFutureConfirmed()
+                TravelCoordinator(appContext).rescheduleAllFutureHolds()
                 LockScreenTodayNotifier.refresh(appContext)
                 NextEntryWidgetProvider.requestRefresh(appContext)
             } finally {

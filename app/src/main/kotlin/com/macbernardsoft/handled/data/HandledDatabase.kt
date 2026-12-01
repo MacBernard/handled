@@ -21,8 +21,11 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         ExpenseEntity::class,
         VaultFileEntity::class,
         ContactEntity::class,
+        TravelItineraryEntity::class,
+        TravelLegEntity::class,
+        TravelChecklistItemEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class HandledDatabase : RoomDatabase() {
@@ -35,6 +38,7 @@ abstract class HandledDatabase : RoomDatabase() {
     abstract fun expenseDao(): ExpenseDao
     abstract fun vaultFileDao(): VaultFileDao
     abstract fun contactDao(): ContactDao
+    abstract fun travelDao(): TravelDao
 
     companion object {
         const val DATABASE_NAME = "handled.db"

@@ -128,6 +128,8 @@ class ScheduleCoordinator(
                         reminderState = ScheduledEntryEntity.REMINDER_PENDING,
                     ),
                 )
+                com.macbernardsoft.handled.travel.TravelCoordinator(appContext, database)
+                    .syncRescheduledActivity(entry.id, target)
             }
             ConflictOption.CANCEL -> {
                 scheduler.cancelAllForEntry(entry.id)
@@ -205,6 +207,8 @@ class ScheduleCoordinator(
                 reminderState = ScheduledEntryEntity.REMINDER_PENDING,
             ),
         )
+        com.macbernardsoft.handled.travel.TravelCoordinator(appContext, database)
+            .syncRescheduledActivity(entryId, newScheduledForMillis)
         refreshAllSurfaces()
     }
 

@@ -30,6 +30,7 @@ import com.macbernardsoft.handled.data.HandledDatabase
 import com.macbernardsoft.handled.data.HandledSettingsStore
 import com.macbernardsoft.handled.data.OnboardingPreferences
 import com.macbernardsoft.handled.data.ScheduledEntryEntity
+import com.macbernardsoft.handled.data.TravelItineraryEntity
 import com.macbernardsoft.handled.extract.PrecisionAnalytics
 import com.macbernardsoft.handled.records.VaultStorageManager
 import com.macbernardsoft.handled.schedule.ConflictAdvice
@@ -37,10 +38,15 @@ import com.macbernardsoft.handled.schedule.ConflictOption
 import com.macbernardsoft.handled.schedule.HandledNotifier
 import com.macbernardsoft.handled.schedule.LockScreenTodayNotifier
 import com.macbernardsoft.handled.schedule.ScheduleCoordinator
+import com.macbernardsoft.handled.travel.TravelBookingLauncher
+import com.macbernardsoft.handled.travel.TravelCoordinator
+import com.macbernardsoft.handled.travel.TravelExtractor
 import com.macbernardsoft.handled.ui.components.CommunicationDraftSheet
 import com.macbernardsoft.handled.ui.components.ConflictResolutionSheet
 import com.macbernardsoft.handled.ui.components.EntryTimePickerDialog
 import com.macbernardsoft.handled.ui.components.QuickCaptureDialog
+import com.macbernardsoft.handled.ui.components.TravelLogisticsSheet
+import com.macbernardsoft.handled.ui.components.TravelSheetTab
 import com.macbernardsoft.handled.ui.debug.DebugSignalsScreen
 import com.macbernardsoft.handled.ui.diagnostics.DiagnosticsScreen
 import com.macbernardsoft.handled.ui.main.MainScreen
@@ -68,6 +74,7 @@ fun MainNavigation(
     val db = remember(context) { HandledDatabase.getInstance(context) }
     val settingsStore = remember(context) { HandledSettingsStore(context) }
     val coordinator = remember(context, db) { ScheduleCoordinator(context, database = db) }
+    val travelCoordinator = remember(context, db) { TravelCoordinator(context, database = db) }
     val vaultManager = remember(context) { VaultStorageManager(context) }
     val settings by settingsStore.settings.collectAsStateWithLifecycle()
 
@@ -78,6 +85,7 @@ fun MainNavigation(
     var entryBeingEdited by remember { mutableStateOf<ScheduledEntryEntity?>(null) }
     var activeConflict by remember { mutableStateOf<Pair<ScheduledEntryEntity, ConflictAdvice>?>(null) }
     var activeDraftSeed by remember { mutableStateOf<OutboundDraftSeed?>(null) }
+    var activeTravelSheet by remember { mutableStateOf<Pair<TravelItineraryEntity, TravelSheetTab>?>(null) }
     var entryDetail by remember { mutableStateOf<ScheduledEntryEntity?>(null) }
     var showQuickCaptureDialog by remember { mutableStateOf(false) }
     var quickCaptureReceiptMode by remember { mutableStateOf(false) }
@@ -166,6 +174,46 @@ fun MainNavigation(
                     },
                     onOpenDraftSheet = { seed ->
                         activeDraftSeed = seed
+                    },
+                    onOpenTravelSheet = { item, rawText, tab ->
+                        scope.launch {
+                            val itin = item.travelItinerary ?: withContext(Dispatchers.IO) {
+                                travelCoordinator.getOrBuildItinerary(
+                                    linkedActivityId = item.scheduledEntry?.id,
+                                    title = item.title,
+                                    location = item.location,
+                                    rawSignalText = rawText,
+                                    startMillis = item.startMillis,
+                                )
+                            }
+                            activeTravelSheet = itin to tab
+                        }
+                    },
+                    onBookTravel = { item, rawText ->
+                        val existing = item.travelItinerary
+                        if (existing != null) {
+                            TravelBookingLauncher.openExternalBookingSite(
+                                context = context,
+                                origin = existing.origin,
+                                destination = existing.destination,
+                                departMillis = existing.departureMillis,
+                                isFlight = existing.isFlight,
+                            )
+                        } else {
+                            val draft = TravelExtractor.extractItineraryDraft(
+                                title = item.title,
+                                location = item.location,
+                                rawSignalText = rawText,
+                                startMillis = item.startMillis,
+                            )
+                            TravelBookingLauncher.openExternalBookingSite(
+                                context = context,
+                                origin = draft.origin,
+                                destination = draft.destination,
+                                departMillis = draft.departureMillis,
+                                isFlight = draft.isFlight,
+                            )
+                        }
                     },
                     onOpenReceiptQuickCapture = {
                         quickCaptureReceiptMode = true
@@ -401,6 +449,72 @@ fun MainNavigation(
                         finalBody = body,
                         outcome = DraftOutcome.DISCARDED,
                     )
+                }
+            },
+        )
+    }
+
+    val travelState = activeTravelSheet
+    if (travelState != null) {
+        val (itin, initialTab) = travelState
+        val liveLegs by remember(db, itin.id) { db.travelDao().observeLegs(itin.id) }
+            .collectAsStateWithLifecycle(initialValue = emptyList())
+        val liveChecklist by remember(db, itin.id) { db.travelDao().observeChecklist(itin.id) }
+            .collectAsStateWithLifecycle(initialValue = emptyList())
+        val allItineraries by remember(db) { db.travelDao().observeItineraries() }
+            .collectAsStateWithLifecycle(initialValue = listOf(itin))
+        val liveItin = allItineraries.firstOrNull { it.id == itin.id } ?: itin
+
+        TravelLogisticsSheet(
+            itinerary = liveItin,
+            legs = liveLegs,
+            checklist = liveChecklist,
+            initialTab = initialTab,
+            hasLinkedEntryForF1Reschedule = liveItin.linkedActivityId != null,
+            onDismiss = { activeTravelSheet = null },
+            onSaveDetails = { origin, destination, isFlight ->
+                scope.launch(Dispatchers.IO) {
+                    travelCoordinator.updateItineraryDetails(
+                        itineraryId = liveItin.id,
+                        origin = origin,
+                        destination = destination,
+                        departureMillis = liveItin.departureMillis,
+                        returnMillis = liveItin.returnMillis,
+                        isFlight = isFlight,
+                    )
+                }
+            },
+            onToggleHolds = { enable ->
+                scope.launch(Dispatchers.IO) {
+                    travelCoordinator.toggleTravelHolds(liveItin.id, enable)
+                }
+            },
+            onToggleChecklistItem = { itemId, checked ->
+                scope.launch(Dispatchers.IO) {
+                    db.travelDao().setChecklistChecked(itemId, checked)
+                }
+            },
+            onOpenBookingSite = {
+                TravelBookingLauncher.openExternalBookingSite(
+                    context = context,
+                    origin = liveItin.origin,
+                    destination = liveItin.destination,
+                    departMillis = liveItin.departureMillis,
+                    isFlight = liveItin.isFlight,
+                )
+            },
+            onOpenF1Reschedule = {
+                val linkedId = liveItin.linkedActivityId
+                activeTravelSheet = null
+                if (linkedId != null) {
+                    scope.launch {
+                        val linkedEntry = withContext(Dispatchers.IO) {
+                            db.scheduledEntryDao().getById(linkedId)
+                        }
+                        if (linkedEntry != null) {
+                            launchConflictSheet(linkedEntry, cantMakeIt = true)
+                        }
+                    }
                 }
             },
         )

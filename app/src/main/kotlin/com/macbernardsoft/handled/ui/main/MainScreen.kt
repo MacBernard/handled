@@ -36,6 +36,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
 import com.macbernardsoft.handled.DebugSignals
 import com.macbernardsoft.handled.Diagnostics
+import com.macbernardsoft.handled.HandledApplication
 import com.macbernardsoft.handled.data.AllowedPackageEntity
 import com.macbernardsoft.handled.data.DefaultDataRepository
 import com.macbernardsoft.handled.data.ExtractionLogEntity
@@ -44,8 +45,10 @@ import com.macbernardsoft.handled.data.HandledSettingsStore
 import com.macbernardsoft.handled.data.OnboardingPreferences
 import com.macbernardsoft.handled.data.ScheduledEntryEntity
 import com.macbernardsoft.handled.extract.PrecisionAnalytics
+import com.macbernardsoft.handled.schedule.CalendarSyncRepository
 import com.macbernardsoft.handled.schedule.DailyBriefingScheduler
 import com.macbernardsoft.handled.schedule.ScheduleCoordinator
+import com.macbernardsoft.handled.schedule.SurfaceRefreshReceiver
 import com.macbernardsoft.handled.signals.HandledPermissionInspector
 import com.macbernardsoft.handled.ui.components.EntryTimePickerDialog
 import com.macbernardsoft.handled.ui.components.HandledBottomNavBar
@@ -60,6 +63,8 @@ import com.macbernardsoft.handled.ui.theme.FlagshipError
 import com.macbernardsoft.handled.ui.theme.WordmarkTextStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.ZoneId
 
 @Composable
 fun MainScreen(
@@ -85,9 +90,24 @@ fun MainScreen(
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         snapshot = HandledPermissionInspector.inspect(context, onboardingPrefs.getSkippedPermissions())
+        val app = context.applicationContext as? HandledApplication
+        app?.calendarObserver?.registerIfPermitted()
+        app?.smsInboxObserver?.syncRegistration()
+        scope.launch(Dispatchers.IO) {
+            CalendarSyncRepository.syncReadOnly(context)
+            SurfaceRefreshReceiver.sendBroadcast(context)
+        }
     }
 
+    val startOfToday = remember {
+        LocalDate.now(ZoneId.systemDefault())
+            .atStartOfDay(ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli()
+    }
     val confirmedEntries by remember(db) { db.scheduledEntryDao().observeConfirmed() }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val calendarEvents by remember(db, startOfToday) { db.calendarEventDao().observeFrom(startOfToday) }
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val provisionalEntries by remember(db) { db.scheduledEntryDao().observeProvisional() }
         .collectAsStateWithLifecycle(initialValue = emptyList())
@@ -175,6 +195,8 @@ fun MainScreen(
                     when (tab) {
                         0 -> HomeTab(
                             confirmedEntries = confirmedEntries,
+                            calendarEvents = calendarEvents,
+                            autoThreshold = settings.autoConfirmThreshold,
                             provisionalCount = provisionalEntries.size,
                             weeklyCaughtCount = weeklyCaughtCount,
                             logByEntryId = logByEntryId,
@@ -215,6 +237,10 @@ fun MainScreen(
                             onLockScreenTodayChange = { enabled ->
                                 settingsStore.setShowLockScreenToday(enabled)
                                 onToggleLockScreenPlan(enabled)
+                            },
+                            onSmsIngestionChange = { enabled ->
+                                settingsStore.setSmsIngestionEnabled(enabled)
+                                (context.applicationContext as? HandledApplication)?.smsInboxObserver?.syncRegistration()
                             },
                             onUseOnDeviceModelChange = { settingsStore.setUseOnDeviceModel(it) },
                             onTogglePackage = { pkg, enabled ->

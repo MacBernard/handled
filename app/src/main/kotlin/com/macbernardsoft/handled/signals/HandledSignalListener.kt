@@ -21,8 +21,16 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * Captures text-bearing notifications from the Room package allowlist, filters out
- * ongoing/progress/media/silent notifications, and stores captures in SQLCipher-encrypted Room.
+ * Prompt F5 deep message capture via NotificationListenerService.
+ *
+ * Captures complete message bodies from MessagingStyle/ConversationStyle message lists
+ * (per-sender messages with timestamps), EXTRA_BIG_TEXT, EXTRA_TITLE, and EXTRA_SUB_TEXT
+ * under the Room allowlist (WhatsApp, WhatsApp Business, Google Messages, Telegram,
+ * Messenger, Signal, and default SMS app).
+ *
+ * Policy note: Handled deliberately does NOT use AccessibilityService to scrape app screens,
+ * respecting Google Play's AccessibilityService policy. Notifications + optional sideload SMS
+ * is the complete sanctioned surface; everything stays strictly on-device.
  */
 class HandledSignalListener : NotificationListenerService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -50,27 +58,10 @@ class HandledSignalListener : NotificationListenerService() {
                 allowed = allowlistDao.getEnabledPackageNames().toSet()
             }
 
-            val parsed = NotificationFilter.filterAndParse(rawInput, allowed) ?: return@launch
+            val parsedMessages = NotificationFilter.filterAndParseAll(rawInput, allowed)
+            if (parsedMessages.isEmpty()) return@launch
+
             val signalDao = db.capturedSignalDao()
-            val duplicate = signalDao.findRecentDuplicate(
-                packageName = parsed.packageName,
-                sender = parsed.sender,
-                text = parsed.text,
-                sinceMillis = parsed.postedAt - DUPLICATE_WINDOW_MS,
-            )
-            if (duplicate != null) return@launch
-
-            val signalEntity = CapturedSignalEntity(
-                packageName = parsed.packageName,
-                title = parsed.title,
-                sender = parsed.sender,
-                text = parsed.text,
-                postedAt = parsed.postedAt,
-                isGroup = parsed.isGroup,
-                processed = false,
-            )
-            val signalId = signalDao.insert(signalEntity)
-
             val settingsStore = HandledSettingsStore(applicationContext)
             val coordinator = ScheduleCoordinator(applicationContext, database = db)
             val pipeline = SignalExtractionPipeline(
@@ -78,7 +69,28 @@ class HandledSignalListener : NotificationListenerService() {
                 settingsProvider = { settingsStore.current() },
                 onEntryCreated = { entry -> coordinator.onEntryCreated(entry) },
             )
-            pipeline.processSignal(signalEntity.copy(id = signalId))
+
+            parsedMessages.forEach { parsed ->
+                val duplicate = signalDao.findRecentDuplicate(
+                    packageName = parsed.packageName,
+                    sender = parsed.sender,
+                    text = parsed.text,
+                    sinceMillis = parsed.postedAt - DUPLICATE_WINDOW_MS,
+                )
+                if (duplicate != null) return@forEach
+
+                val signalEntity = CapturedSignalEntity(
+                    packageName = parsed.packageName,
+                    title = parsed.title,
+                    sender = parsed.sender,
+                    text = parsed.text,
+                    postedAt = parsed.postedAt,
+                    isGroup = parsed.isGroup,
+                    processed = false,
+                )
+                val signalId = signalDao.insert(signalEntity)
+                pipeline.processSignal(signalEntity.copy(id = signalId))
+            }
         }
     }
 
@@ -117,10 +129,23 @@ class HandledSignalListener : NotificationListenerService() {
         val messagingStyle = runCatching {
             NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification)
         }.getOrNull()
-        val lastMessage = messagingStyle?.messages?.lastOrNull()
-        val latestMessageText = lastMessage?.text?.toString()
-        val latestMessageSender = lastMessage?.person?.name?.toString()
 
+        val allStyleMessages = messagingStyle?.messages
+            ?.mapNotNull { msg ->
+                val body = msg.text?.toString()?.trim().orEmpty()
+                if (body.isEmpty()) {
+                    null
+                } else {
+                    ConversationMessageInput(
+                        sender = msg.person?.name?.toString(),
+                        text = body,
+                        timestamp = if (msg.timestamp > 0L) msg.timestamp else sbn.postTime,
+                    )
+                }
+            }
+            .orEmpty()
+
+        val lastMessage = allStyleMessages.lastOrNull()
         val messagingPersonName = extractPersonName(extras)
         val conversationTitle = messagingStyle?.conversationTitle?.toString()
             ?: extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()
@@ -142,10 +167,12 @@ class HandledSignalListener : NotificationListenerService() {
             isMedia = isMedia,
             isSilent = isSilentChannel || isSilentCategory || isSilentFlag,
             title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
+            subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
             conversationTitle = conversationTitle,
             messagingPersonName = messagingPersonName,
-            latestMessageSender = latestMessageSender,
-            latestMessageText = latestMessageText,
+            latestMessageSender = lastMessage?.sender,
+            latestMessageText = lastMessage?.text,
+            messagingMessages = allStyleMessages,
             bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString(),
             text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
             textLines = textLines,
@@ -168,8 +195,7 @@ class HandledSignalListener : NotificationListenerService() {
     }
 
     companion object {
-        // WhatsApp frequently re-posts existing notifications when other chats arrive;
-        // a 5-minute dedupe window prevents duplicate captures/entries.
+        // 5-minute dedupe window prevents duplicate captures when messaging apps re-post existing bubbles.
         private const val DUPLICATE_WINDOW_MS = 5 * 60 * 1000L
     }
 }

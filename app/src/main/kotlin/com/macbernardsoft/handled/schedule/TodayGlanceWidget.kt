@@ -252,6 +252,7 @@ class SurfacePeriodicRefreshWorker(
     params: WorkerParameters,
 ) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
+        runCatching { CalendarSyncRepository.syncReadOnly(applicationContext) }
         runCatching { TodayGlanceWidget().updateAll(applicationContext) }
         runCatching { LockScreenTodayNotifier.refresh(applicationContext) }
         return Result.success()
@@ -266,6 +267,7 @@ class MidnightSurfaceRefreshWorker(
     params: WorkerParameters,
 ) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
+        runCatching { CalendarSyncRepository.syncReadOnly(applicationContext) }
         runCatching { TodayGlanceWidget().updateAll(applicationContext) }
         runCatching { LockScreenTodayNotifier.refresh(applicationContext) }
         SurfaceRefreshScheduler.scheduleNextMidnight(applicationContext)

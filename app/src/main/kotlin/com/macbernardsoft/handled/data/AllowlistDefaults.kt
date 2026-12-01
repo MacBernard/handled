@@ -10,6 +10,7 @@ object AllowlistDefaults {
         AllowedPackageEntity("com.google.android.apps.messaging", "Google Messages", enabled = true),
         AllowedPackageEntity("org.telegram.messenger", "Telegram", enabled = true),
         AllowedPackageEntity("com.facebook.orca", "Messenger", enabled = true),
+        AllowedPackageEntity("org.thoughtcrime.securesms", "Signal", enabled = true),
     )
 
     fun buildInitialList(context: Context): List<AllowedPackageEntity> {

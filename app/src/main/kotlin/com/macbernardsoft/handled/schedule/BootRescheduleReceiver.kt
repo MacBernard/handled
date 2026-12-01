@@ -28,6 +28,7 @@ class BootRescheduleReceiver : BroadcastReceiver() {
             try {
                 DailyBriefingScheduler.scheduleDailyBriefing(appContext)
                 SurfaceRefreshScheduler.scheduleAll(appContext)
+                CalendarSyncRepository.syncReadOnly(appContext)
                 ScheduleCoordinator(appContext).rescheduleAllFutureConfirmed()
                 LockScreenTodayNotifier.refresh(appContext)
                 NextEntryWidgetProvider.requestRefresh(appContext)

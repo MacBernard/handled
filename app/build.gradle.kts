@@ -14,12 +14,16 @@ android {
     targetSdk = 35
     versionCode = 1
     versionName = "1.0"
+    // Prompt F5: READ_SMS ingestion is gated to sideloaded builds only.
+    // Google Play restricts READ_SMS to the default SMS handler, so Play release builds set this to false.
+    buildConfigField("boolean", "ENABLE_SIDELOAD_SMS_INGESTION", "true")
   }
 
   buildTypes {
     release {
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      buildConfigField("boolean", "ENABLE_SIDELOAD_SMS_INGESTION", "false")
     }
   }
   compileOptions {
@@ -29,7 +33,7 @@ android {
   buildFeatures {
     compose = true
     aidl = false
-    buildConfig = false
+    buildConfig = true
     shaders = false
   }
 

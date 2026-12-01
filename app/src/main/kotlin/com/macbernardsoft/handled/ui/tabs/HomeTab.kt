@@ -18,10 +18,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
+import com.macbernardsoft.handled.data.CalendarEventEntity
 import com.macbernardsoft.handled.data.ExtractionLogEntity
 import com.macbernardsoft.handled.data.ScheduledEntryEntity
 import com.macbernardsoft.handled.schedule.HandledNotifier
-import com.macbernardsoft.handled.schedule.ScheduleGrouping
+import com.macbernardsoft.handled.schedule.UnifiedActivity
+import com.macbernardsoft.handled.schedule.UnifiedActivityMerger
 import com.macbernardsoft.handled.ui.components.HandledCard
 import com.macbernardsoft.handled.ui.components.HandledChip
 import com.macbernardsoft.handled.ui.components.HandledPrimaryButton
@@ -36,6 +38,8 @@ import kotlin.math.roundToInt
 @Composable
 fun HomeTab(
     confirmedEntries: List<ScheduledEntryEntity>,
+    calendarEvents: List<CalendarEventEntity>,
+    autoThreshold: Float,
     provisionalCount: Int,
     weeklyCaughtCount: Int,
     logByEntryId: Map<Long, ExtractionLogEntity>,
@@ -49,9 +53,30 @@ fun HomeTab(
     onDismiss: (ScheduledEntryEntity) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val sections = remember(confirmedEntries) {
-        ScheduleGrouping.groupConfirmedEntries(
-            entries = confirmedEntries,
+    val unifiedItems = remember(confirmedEntries, calendarEvents, autoThreshold, logByEntryId) {
+        UnifiedActivityMerger.merge(
+            scheduledEntries = confirmedEntries,
+            calendarEvents = calendarEvents,
+            autoThreshold = autoThreshold,
+            packageLabelResolver = { entry ->
+                val pkg = logByEntryId[entry.id]?.packageName
+                val appLabel = when (pkg) {
+                    "com.whatsapp" -> "WhatsApp"
+                    "com.whatsapp.w4b" -> "WhatsApp Business"
+                    "org.telegram.messenger" -> "Telegram"
+                    "com.facebook.orca" -> "Messenger"
+                    "org.thoughtcrime.securesms" -> "Signal"
+                    "sms.inbox.observer" -> "SMS"
+                    else -> pkg?.substringAfterLast('.')?.takeIf { it.isNotBlank() } ?: "Caught"
+                }
+                "${entry.person}, $appLabel"
+            },
+        )
+    }
+
+    val sections = remember(unifiedItems) {
+        UnifiedActivityMerger.groupUnifiedActivities(
+            activities = unifiedItems,
             nowMillis = System.currentTimeMillis(),
         )
     }
@@ -74,7 +99,7 @@ fun HomeTab(
                 )
                 TabularStatItem(
                     label = "scheduled",
-                    value = confirmedEntries.size.toString().padStart(2, '0'),
+                    value = unifiedItems.size.toString().padStart(2, '0'),
                     accentValue = true,
                 )
                 TabularStatItem(
@@ -95,7 +120,7 @@ fun HomeTab(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Some signals or exact alarms are paused until permissions are granted.",
+                        text = "Some signals, calendar merging, or exact alarms are paused until permissions are granted.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -138,7 +163,7 @@ fun HomeTab(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Handled watches allowed message notifications locally and schedules commitments automatically — zero typing required.",
+                        text = "Handled watches allowed message notifications and reads your calendar on-device — zero typing required.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -153,14 +178,15 @@ fun HomeTab(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
-                items(section.entries, key = { it.id }) { entry ->
-                    ConfirmedEntryCard(
-                        entry = entry,
-                        log = logByEntryId[entry.id],
-                        onMarkDone = { onMarkDone(entry) },
-                        onChangeTime = { onChangeTime(entry) },
-                        onCantMakeIt = { onCantMakeIt(entry) },
-                        onDismiss = { onDismiss(entry) },
+                items(section.items, key = { it.uniqueKey }) { item ->
+                    val linkedEntry = item.scheduledEntry
+                    UnifiedActivityCard(
+                        item = item,
+                        log = linkedEntry?.let { logByEntryId[it.id] },
+                        onMarkDone = linkedEntry?.let { e -> { onMarkDone(e) } },
+                        onChangeTime = linkedEntry?.let { e -> { onChangeTime(e) } },
+                        onCantMakeIt = linkedEntry?.let { e -> { onCantMakeIt(e) } },
+                        onDismiss = linkedEntry?.let { e -> { onDismiss(e) } },
                     )
                 }
             }
@@ -169,31 +195,20 @@ fun HomeTab(
 }
 
 @Composable
-private fun ConfirmedEntryCard(
-    entry: ScheduledEntryEntity,
+private fun UnifiedActivityCard(
+    item: UnifiedActivity,
     log: ExtractionLogEntity?,
-    onMarkDone: () -> Unit,
-    onChangeTime: () -> Unit,
-    onCantMakeIt: () -> Unit,
-    onDismiss: () -> Unit,
+    onMarkDone: (() -> Unit)?,
+    onChangeTime: (() -> Unit)?,
+    onCantMakeIt: (() -> Unit)?,
+    onDismiss: (() -> Unit)?,
 ) {
-    val timeLabel = remember(entry.scheduledFor) {
-        HandledNotifier.formatHumanTime(entry.scheduledFor)
+    val timeLabel = remember(item.startMillis) {
+        HandledNotifier.formatHumanTime(item.startMillis)
     }
-    val pct = (entry.confidence * 100f).roundToInt()
-    val isSnoozedGreyed = entry.reminderState == ScheduledEntryEntity.REMINDER_SNOOZED_IGNORED
-    val sourceLabel = remember(log?.packageName, entry.isManualCapture) {
-        when {
-            entry.isManualCapture -> "Quick Capture"
-            log?.packageName == "com.whatsapp" -> "WhatsApp"
-            log?.packageName == "com.whatsapp.w4b" -> "WhatsApp Business"
-            log?.packageName == "org.telegram.messenger" -> "Telegram"
-            log?.packageName == "com.facebook.orca" -> "Messenger"
-            !log?.packageName.isNullOrBlank() -> log.packageName.substringAfterLast('.')
-            else -> "Local"
-        }
-    }
-    val dotColor = if (pct >= 80) ConfidenceHighDot else ConfidenceLowDot
+    val pct = (item.confidence * 100f).roundToInt()
+    val isSnoozedGreyed = item.scheduledEntry?.reminderState == ScheduledEntryEntity.REMINDER_SNOOZED_IGNORED
+    val dotColor = if (item.isHighConfidence) ConfidenceHighDot else ConfidenceLowDot
 
     HandledCard(
         modifier = Modifier.alpha(if (isSnoozedGreyed) 0.55f else 1f),
@@ -204,7 +219,7 @@ private fun ConfirmedEntryCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             HandledChip(
-                text = "${entry.person}, $sourceLabel",
+                text = item.sourceBadgeText,
                 dotColor = dotColor,
             )
             HandledChip(text = timeLabel)
@@ -213,10 +228,19 @@ private fun ConfirmedEntryCard(
         Spacer(modifier = Modifier.height(12.dp))
 
         Text(
-            text = entry.title,
+            text = item.title,
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
+
+        if (!item.location.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = item.location,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
 
         if (isSnoozedGreyed) {
             Spacer(modifier = Modifier.height(4.dp))
@@ -231,32 +255,34 @@ private fun ConfirmedEntryCard(
             Spacer(modifier = Modifier.height(10.dp))
             ReasoningDisclosureChip(
                 reasoning = log.reasoning,
-                sourceLabel = "$sourceLabel · ${log.engineName}",
+                sourceLabel = "${item.sourceBadgeText} · ${log.engineName}",
                 confidencePct = pct,
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            HandledPrimaryButton(
-                text = "Done",
-                onClick = onMarkDone,
-            )
-            HandledSecondaryButton(
-                text = "Change",
-                onClick = onChangeTime,
-            )
-            TextButton(onClick = onCantMakeIt) {
-                Text("Can't make it", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (onMarkDone != null && onChangeTime != null && onCantMakeIt != null && onDismiss != null) {
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                HandledPrimaryButton(text = "Done", onClick = onMarkDone)
+                HandledSecondaryButton(text = "Change", onClick = onChangeTime)
+                TextButton(onClick = onCantMakeIt) {
+                    Text("Can't make it", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Dismiss", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-            TextButton(onClick = onDismiss) {
-                Text("Dismiss", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+        } else {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Read-only calendar event",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

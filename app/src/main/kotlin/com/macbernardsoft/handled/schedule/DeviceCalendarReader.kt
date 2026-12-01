@@ -33,6 +33,19 @@ object DeviceCalendarReader {
             )
         }
 
+        // 2. Cached SQLCipher user calendar events (Prompt F4)
+        val cachedCal = database.calendarEventDao().getInRange(fromMillis, toMillis)
+        if (cachedCal.isNotEmpty()) {
+            cachedCal.forEach { cal ->
+                intervals += BusyInterval(
+                    startMillis = cal.startMillis,
+                    endMillis = cal.endMillis,
+                    title = cal.title,
+                )
+            }
+            return intervals.sortedBy { it.startMillis }
+        }
+
         // 2. System calendar instances (only when READ_CALENDAR permission is granted)
         val hasCalendarPermission = ContextCompat.checkSelfPermission(
             context,

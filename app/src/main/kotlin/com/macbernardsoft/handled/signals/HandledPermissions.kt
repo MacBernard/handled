@@ -53,8 +53,8 @@ enum class HandledPermission(
     READ_CALENDAR(
         title = "Calendar access",
         oneSentenceReason =
-            "Handled reads your device calendar to detect scheduled commitments and avoid double-booking.",
-        degradedImpact = "Existing calendar events will not be read for context or conflict checks.",
+            "Handled shows your day in one place; your calendar events are read on-device only.",
+        degradedImpact = "Existing calendar events will not be merged into your day or conflict checks.",
         runtimePermission = Manifest.permission.READ_CALENDAR,
     ),
     SCHEDULE_EXACT_ALARM(

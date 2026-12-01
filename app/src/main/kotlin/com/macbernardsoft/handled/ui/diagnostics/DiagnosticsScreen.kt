@@ -13,19 +13,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -44,6 +38,13 @@ import com.macbernardsoft.handled.signals.HandledPermissionInspector
 import com.macbernardsoft.handled.signals.PRIVACY_PROMISE_VERBATIM
 import com.macbernardsoft.handled.signals.PermissionDiagnostic
 import com.macbernardsoft.handled.signals.PermissionGrantState
+import com.macbernardsoft.handled.ui.components.HandledCard
+import com.macbernardsoft.handled.ui.components.HandledChip
+import com.macbernardsoft.handled.ui.components.HandledPrimaryButton
+import com.macbernardsoft.handled.ui.components.HandledSecondaryButton
+import com.macbernardsoft.handled.ui.theme.ConfidenceHighDot
+import com.macbernardsoft.handled.ui.theme.ConfidenceLowDot
+import com.macbernardsoft.handled.ui.theme.FlagshipError
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,14 +90,19 @@ fun DiagnosticsScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("Diagnostics") },
+                title = { Text("Diagnostics", style = MaterialTheme.typography.titleLarge) },
                 navigationIcon = {
                     TextButton(onClick = onBack) {
-                        Text("Back")
+                        Text("Back", color = MaterialTheme.colorScheme.onSurface)
                     }
                 },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                ),
             )
         },
     ) { innerPadding ->
@@ -105,51 +111,31 @@ fun DiagnosticsScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (snapshot.isDegraded) {
-                        MaterialTheme.colorScheme.errorContainer
-                    } else {
-                        MaterialTheme.colorScheme.primaryContainer
-                    },
-                ),
+            HandledCard(
+                borderColor = if (snapshot.isDegraded) {
+                    FlagshipError.copy(alpha = 0.5f)
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant
+                },
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = if (snapshot.isDegraded) {
-                            "Running in degraded mode"
-                        } else {
-                            "All permissions granted"
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (snapshot.isDegraded) {
-                            MaterialTheme.colorScheme.onErrorContainer
-                        } else {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        },
-                    )
-                    Text(
-                        text = if (snapshot.isDegraded) {
-                            "${snapshot.missingCount} of ${snapshot.diagnostics.size} permissions are not active. Grant any item below to restore full zero-entry scheduling."
-                        } else {
-                            "All 5 permissions are active. Signal capture and exact reminders are ready."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (snapshot.isDegraded) {
-                            MaterialTheme.colorScheme.onErrorContainer
-                        } else {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        },
-                    )
-                }
+                Text(
+                    text = if (snapshot.isDegraded) "Running in degraded mode" else "All permissions granted",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (snapshot.isDegraded) FlagshipError else MaterialTheme.colorScheme.primary,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = if (snapshot.isDegraded) {
+                        "${snapshot.missingCount} of ${snapshot.diagnostics.size} permissions are not active. Grant any item below to restore full scheduling."
+                    } else {
+                        "All 5 permissions are active. Signal capture, calendar merging, and exact reminders are ready."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             snapshot.diagnostics.forEach { diagnostic ->
@@ -190,31 +176,22 @@ fun DiagnosticsScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                ),
-            ) {
+            HandledCard {
                 Text(
                     text = PRIVACY_PROMISE_VERBATIM,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(16.dp),
                 )
             }
 
-            OutlinedButton(
+            HandledSecondaryButton(
+                text = "Run onboarding flow again",
                 onClick = {
                     preferences.setOnboardingCompleted(false)
                     onRestartOnboarding()
                 },
                 modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Run onboarding flow again")
-            }
+            )
 
             Spacer(modifier = Modifier.height(16.dp))
         }
@@ -232,76 +209,56 @@ private fun PermissionDiagnosticCard(
         PermissionGrantState.DENIED_OR_MISSING -> "Missing"
         PermissionGrantState.INEXACT_FALLBACK -> "Inexact fallback"
     }
+    val dot = when (diagnostic.state) {
+        PermissionGrantState.GRANTED -> ConfidenceHighDot
+        PermissionGrantState.INEXACT_FALLBACK -> ConfidenceLowDot
+        else -> FlagshipError
+    }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+    HandledCard(contentPadding = 16.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
+            Text(
+                text = diagnostic.permission.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            HandledChip(text = badgeText, dotColor = dot)
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Text(
+            text = diagnostic.permission.oneSentenceReason,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        Text(
+            text = diagnostic.detail,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (diagnostic.isGranted) MaterialTheme.colorScheme.primary else FlagshipError,
+        )
+
+        if (!diagnostic.isGranted) {
+            Spacer(modifier = Modifier.height(10.dp))
+            val label = when (diagnostic.permission) {
+                HandledPermission.NOTIFICATION_LISTENER,
+                HandledPermission.SCHEDULE_EXACT_ALARM,
+                -> "Open Settings"
+                else -> "Grant Permission"
+            }
+            HandledPrimaryButton(
+                text = label,
+                onClick = onFix,
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = diagnostic.permission.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
-                )
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (diagnostic.isGranted) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.errorContainer
-                    },
-                ) {
-                    Text(
-                        text = badgeText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (diagnostic.isGranted) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onErrorContainer
-                        },
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
-                }
-            }
-
-            Text(
-                text = diagnostic.permission.oneSentenceReason,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-
-            Text(
-                text = diagnostic.detail,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (diagnostic.isGranted) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.error
-                },
-            )
-
-            if (!diagnostic.isGranted) {
-                Button(
-                    onClick = onFix,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    val label = when (diagnostic.permission) {
-                        HandledPermission.NOTIFICATION_LISTENER,
-                        HandledPermission.SCHEDULE_EXACT_ALARM,
-                        -> "Open Settings"
-                        else -> "Grant Permission"
-                    }
-                    Text(label)
-                }
-            }
         }
     }
 }

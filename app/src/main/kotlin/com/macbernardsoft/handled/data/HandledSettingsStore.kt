@@ -11,6 +11,7 @@ data class HandledSettings(
     val autoConfirmThreshold: Float = ExtractionConfig.DEFAULT_AUTO_CONFIRM_THRESHOLD,
     val askBeforeScheduling: Boolean = true,
     val showLockScreenToday: Boolean = true,
+    val smsIngestionEnabled: Boolean = false,
     val useOnDeviceModel: Boolean = false,
 ) {
     fun toExtractionConfig(): ExtractionConfig = ExtractionConfig(
@@ -58,6 +59,11 @@ class HandledSettingsStore(context: Context) {
         _settings.value = readCurrent()
     }
 
+    fun setSmsIngestionEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SMS_INGESTION_ENABLED, enabled).apply()
+        _settings.value = readCurrent()
+    }
+
     fun setUseOnDeviceModel(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_USE_ON_DEVICE_MODEL, enabled).apply()
         _settings.value = readCurrent()
@@ -74,6 +80,7 @@ class HandledSettingsStore(context: Context) {
         ),
         askBeforeScheduling = prefs.getBoolean(KEY_ASK_BEFORE_SCHEDULING, true),
         showLockScreenToday = prefs.getBoolean(KEY_SHOW_LOCK_SCREEN_TODAY, true),
+        smsIngestionEnabled = prefs.getBoolean(KEY_SMS_INGESTION_ENABLED, false),
         useOnDeviceModel = prefs.getBoolean(KEY_USE_ON_DEVICE_MODEL, false),
     )
 
@@ -83,6 +90,7 @@ class HandledSettingsStore(context: Context) {
         private const val KEY_AUTO_CONFIRM_THRESHOLD = "auto_confirm_threshold"
         private const val KEY_ASK_BEFORE_SCHEDULING = "ask_before_scheduling"
         private const val KEY_SHOW_LOCK_SCREEN_TODAY = "show_lock_screen_today"
+        private const val KEY_SMS_INGESTION_ENABLED = "sms_ingestion_enabled"
         private const val KEY_USE_ON_DEVICE_MODEL = "use_on_device_model"
     }
 }

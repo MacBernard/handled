@@ -1,11 +1,13 @@
 package com.macbernardsoft.handled.signals
 
 /**
- * Signal sources observed by Handled.
- * Step 04 implements HandledSignalListener (NotificationListenerService) in this package.
+ * Signal and activity sources observed by Handled.
  */
 enum class SignalSource {
     NOTIFICATION,
+    SMS,
+    SOURCE_USER_CALENDAR,
+    MANUAL,
     CALENDAR,
     CALL_LOG,
     EMAIL,

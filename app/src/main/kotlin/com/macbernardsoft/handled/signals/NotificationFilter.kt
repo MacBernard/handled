@@ -1,8 +1,17 @@
 package com.macbernardsoft.handled.signals
 
 /**
+ * Single message extracted from Android MessagingStyle / ConversationStyle notification history.
+ */
+data class ConversationMessageInput(
+    val sender: String?,
+    val text: String,
+    val timestamp: Long,
+)
+
+/**
  * Pure, framework-free snapshot of an incoming notification used by [NotificationFilter]
- * so filtering and attribution rules are thoroughly unit-testable on the JVM.
+ * so full-body filtering, multi-message extraction, and attribution rules are JVM-testable.
  */
 data class RawNotificationInput(
     val packageName: String,
@@ -15,10 +24,12 @@ data class RawNotificationInput(
     val isMedia: Boolean,
     val isSilent: Boolean,
     val title: String?,
+    val subText: String? = null,
     val conversationTitle: String?,
     val messagingPersonName: String?,
     val latestMessageSender: String?,
     val latestMessageText: String?,
+    val messagingMessages: List<ConversationMessageInput> = emptyList(),
     val bigText: String?,
     val text: String?,
     val textLines: List<String>,
@@ -37,28 +48,23 @@ data class ParsedSignal(
 object NotificationFilter {
     private const val SELF_PACKAGE = "com.macbernardsoft.handled"
 
-    fun filterAndParse(
+    /**
+     * Prompt F5: extracts ALL full-body messages delivered in a notification — recovering every
+     * per-sender message with timestamp from MessagingStyle/ConversationStyle, or falling back
+     * to EXTRA_BIG_TEXT / EXTRA_TEXT / EXTRA_TEXT_LINES for single-body notifications.
+     */
+    fun filterAndParseAll(
         input: RawNotificationInput,
         allowedPackages: Set<String>,
-    ): ParsedSignal? {
-        if (input.packageName == SELF_PACKAGE) return null
-        if (input.packageName !in allowedPackages) return null
+    ): List<ParsedSignal> {
+        if (input.packageName == SELF_PACKAGE) return emptyList()
+        if (input.packageName !in allowedPackages) return emptyList()
 
-        if (input.isOngoing || input.isForegroundService || input.isNoClear) return null
-        if (input.isGroupSummary) return null
-        if (input.hasProgress) return null
-        if (input.isMedia) return null
-        if (input.isSilent) return null
-
-        val resolvedText = listOfNotNull(
-            input.latestMessageText,
-            input.bigText,
-            input.text,
-            input.textLines.lastOrNull(),
-        )
-            .map { it.trim() }
-            .firstOrNull { it.isNotEmpty() }
-            ?: return null
+        if (input.isOngoing || input.isForegroundService || input.isNoClear) return emptyList()
+        if (input.isGroupSummary) return emptyList()
+        if (input.hasProgress) return emptyList()
+        if (input.isMedia) return emptyList()
+        if (input.isSilent) return emptyList()
 
         val rawTitle = input.title?.trim().orEmpty()
         val conversationTitle = input.conversationTitle?.trim().orEmpty()
@@ -66,11 +72,54 @@ object NotificationFilter {
             (conversationTitle.isNotEmpty() && conversationTitle != rawTitle) ||
             looksLikeGroupTitle(rawTitle)
 
+        // 1. Multi-message MessagingStyle / ConversationStyle list (full bodies + per-sender timestamps)
+        val nonEmptyStyleMessages = input.messagingMessages
+            .map { it.copy(text = it.text.trim()) }
+            .filter { it.text.isNotEmpty() }
+
+        if (nonEmptyStyleMessages.isNotEmpty()) {
+            return nonEmptyStyleMessages.map { msg ->
+                val resolvedSender = resolveSender(
+                    latestMessageSender = msg.sender,
+                    messagingPersonName = input.messagingPersonName,
+                    title = rawTitle,
+                    conversationTitle = conversationTitle,
+                    subText = input.subText,
+                    isGroup = isGroup,
+                )
+                val resolvedTitle = when {
+                    conversationTitle.isNotEmpty() -> conversationTitle
+                    rawTitle.isNotEmpty() -> rawTitle
+                    else -> resolvedSender
+                }
+                ParsedSignal(
+                    packageName = input.packageName,
+                    title = resolvedTitle,
+                    sender = resolvedSender,
+                    text = msg.text,
+                    postedAt = if (msg.timestamp > 0L) msg.timestamp else input.postTime,
+                    isGroup = isGroup,
+                )
+            }
+        }
+
+        // 2. Single-body fallback preferring EXTRA_BIG_TEXT (full body) over truncated EXTRA_TEXT
+        val resolvedText = listOfNotNull(
+            input.latestMessageText,
+            input.bigText,
+            input.text,
+            input.textLines.takeIf { it.isNotEmpty() }?.joinToString("\n"),
+        )
+            .map { it.trim() }
+            .firstOrNull { it.isNotEmpty() }
+            ?: return emptyList()
+
         val resolvedSender = resolveSender(
             latestMessageSender = input.latestMessageSender,
             messagingPersonName = input.messagingPersonName,
             title = rawTitle,
             conversationTitle = conversationTitle,
+            subText = input.subText,
             isGroup = isGroup,
         )
 
@@ -80,21 +129,32 @@ object NotificationFilter {
             else -> resolvedSender
         }
 
-        return ParsedSignal(
-            packageName = input.packageName,
-            title = resolvedTitle,
-            sender = resolvedSender,
-            text = resolvedText,
-            postedAt = input.postTime,
-            isGroup = isGroup,
+        return listOf(
+            ParsedSignal(
+                packageName = input.packageName,
+                title = resolvedTitle,
+                sender = resolvedSender,
+                text = resolvedText,
+                postedAt = input.postTime,
+                isGroup = isGroup,
+            ),
         )
     }
+
+    /**
+     * Convenience single-signal wrapper returning the latest message in the notification.
+     */
+    fun filterAndParse(
+        input: RawNotificationInput,
+        allowedPackages: Set<String>,
+    ): ParsedSignal? = filterAndParseAll(input, allowedPackages).lastOrNull()
 
     private fun resolveSender(
         latestMessageSender: String?,
         messagingPersonName: String?,
         title: String,
         conversationTitle: String,
+        subText: String?,
         isGroup: Boolean,
     ): String {
         val fromMessage = latestMessageSender?.trim().orEmpty()
@@ -103,7 +163,6 @@ object NotificationFilter {
         val fromPerson = messagingPersonName?.trim().orEmpty()
         if (fromPerson.isNotEmpty()) return fromPerson
 
-        // WhatsApp & Telegram group notifications often format title as "Group Name: Sender Name"
         if (isGroup && title.contains(": ")) {
             val afterColon = title.substringAfter(": ").trim()
             if (afterColon.isNotEmpty()) return afterColon
@@ -111,6 +170,8 @@ object NotificationFilter {
 
         if (title.isNotEmpty()) return title
         if (conversationTitle.isNotEmpty()) return conversationTitle
+        val fromSub = subText?.trim().orEmpty()
+        if (fromSub.isNotEmpty()) return fromSub
         return "Unknown"
     }
 

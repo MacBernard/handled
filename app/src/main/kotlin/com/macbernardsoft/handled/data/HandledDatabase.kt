@@ -17,8 +17,9 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         AllowedPackageEntity::class,
         ExtractionLogEntity::class,
         ScheduledEntryEntity::class,
+        CalendarEventEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class HandledDatabase : RoomDatabase() {
@@ -27,6 +28,7 @@ abstract class HandledDatabase : RoomDatabase() {
     abstract fun allowedPackageDao(): AllowedPackageDao
     abstract fun extractionLogDao(): ExtractionLogDao
     abstract fun scheduledEntryDao(): ScheduledEntryDao
+    abstract fun calendarEventDao(): CalendarEventDao
 
     companion object {
         const val DATABASE_NAME = "handled.db"

@@ -1,5 +1,9 @@
 package com.macbernardsoft.handled.ui.tabs
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -18,6 +23,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,7 +31,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.macbernardsoft.handled.BuildConfig
 import com.macbernardsoft.handled.data.AllowedPackageEntity
 import com.macbernardsoft.handled.data.HandledSettings
 import com.macbernardsoft.handled.ui.components.HandledCard
@@ -41,6 +50,7 @@ fun SettingsTab(
     onAutoConfirmThresholdChange: (Float) -> Unit,
     onAskBeforeSchedulingChange: (Boolean) -> Unit,
     onLockScreenTodayChange: (Boolean) -> Unit,
+    onSmsIngestionChange: (Boolean) -> Unit,
     onUseOnDeviceModelChange: (Boolean) -> Unit,
     onTogglePackage: (String, Boolean) -> Unit,
     onAddPackage: (String, String) -> Unit,
@@ -49,8 +59,16 @@ fun SettingsTab(
     onTriggerBriefingNow: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     var newPackageInput by remember { mutableStateOf("") }
     var newLabelInput by remember { mutableStateOf("") }
+    var showSmsRationaleDialog by remember { mutableStateOf(false) }
+
+    val smsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        onSmsIngestionChange(granted)
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -116,7 +134,7 @@ fun SettingsTab(
         item(key = "modes_card") {
             HandledCard {
                 Text(
-                    text = "Scheduling & lock screen",
+                    text = "Scheduling, lock screen & capture",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -144,6 +162,33 @@ fun SettingsTab(
                     onCheckedChange = onLockScreenTodayChange,
                 )
 
+                if (BuildConfig.ENABLE_SIDELOAD_SMS_INGESTION) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    SettingsToggleRow(
+                        title = "Full SMS inbox ingestion (sideload build)",
+                        subtitle = "Optional READ_SMS content observer for complete SMS bodies on-device. Disabled in Google Play builds (Play restricts READ_SMS to the default SMS handler).",
+                        checked = settings.smsIngestionEnabled,
+                        onCheckedChange = { wantEnabled ->
+                            if (!wantEnabled) {
+                                onSmsIngestionChange(false)
+                            } else {
+                                val alreadyGranted = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.READ_SMS,
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (alreadyGranted) {
+                                    onSmsIngestionChange(true)
+                                } else {
+                                    showSmsRationaleDialog = true
+                                }
+                            }
+                        },
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(10.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Spacer(modifier = Modifier.height(10.dp))
@@ -153,6 +198,22 @@ fun SettingsTab(
                     subtitle = "Feature flag for MediaPipe LLM Inference; safely falls back to RuleBasedExtractor.",
                     checked = settings.useOnDeviceModel,
                     onCheckedChange = onUseOnDeviceModelChange,
+                )
+            }
+        }
+
+        item(key = "preview_tip_card") {
+            HandledCard {
+                Text(
+                    text = "Tip for full message capture",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Allow full notification previews (not silent or minimized) for WhatsApp, Telegram, Messenger, Google Messages, and Signal so Android delivers full message bodies to Handled on-device.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -244,6 +305,33 @@ fun SettingsTab(
                 )
             }
         }
+    }
+
+    if (showSmsRationaleDialog) {
+        AlertDialog(
+            onDismissRequest = { showSmsRationaleDialog = false },
+            title = { Text("Allow SMS inbox access?") },
+            text = {
+                Text(
+                    "Handled can read incoming SMS bodies strictly on-device so commitments in text messages aren't truncated by notification previews. Nothing ever leaves this phone. Note: this optional toggle is available only in sideloaded builds because Google Play restricts READ_SMS to the default SMS app.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSmsRationaleDialog = false
+                        smsPermissionLauncher.launch(Manifest.permission.READ_SMS)
+                    },
+                ) {
+                    Text("Allow READ_SMS")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSmsRationaleDialog = false }) {
+                    Text("Not now")
+                }
+            },
+        )
     }
 }
 

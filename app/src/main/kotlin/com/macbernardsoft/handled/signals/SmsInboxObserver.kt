@@ -1,0 +1,153 @@
+package com.macbernardsoft.handled.signals
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.Telephony
+import androidx.core.content.ContextCompat
+import com.macbernardsoft.handled.BuildConfig
+import com.macbernardsoft.handled.data.CapturedSignalEntity
+import com.macbernardsoft.handled.data.HandledDatabase
+import com.macbernardsoft.handled.data.HandledSettingsStore
+import com.macbernardsoft.handled.extract.SignalExtractionPipeline
+import com.macbernardsoft.handled.schedule.ScheduleCoordinator
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/**
+ * Prompt F5 (Part 2): Optional full SMS body ingestion via ContentObserver.
+ *
+ * Google Play policy restricts READ_SMS to the device's default SMS handler, so this
+ * capability is gated to sideloaded builds via [BuildConfig.ENABLE_SIDELOAD_SMS_INGESTION]
+ * and an explicit opt-in Settings toggle with plain-language rationale.
+ */
+class SmsInboxObserver(
+    private val context: Context,
+) : ContentObserver(Handler(Looper.getMainLooper())) {
+    private val appContext = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var registered = false
+
+    @Volatile
+    private var lastSeenSmsTimestamp: Long = System.currentTimeMillis()
+
+    fun syncRegistration() {
+        val allowedByBuild = BuildConfig.ENABLE_SIDELOAD_SMS_INGESTION
+        val enabledByUser = HandledSettingsStore(appContext).current().smsIngestionEnabled
+        val hasPermission = ContextCompat.checkSelfPermission(
+            appContext,
+            Manifest.permission.READ_SMS,
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (allowedByBuild && enabledByUser && hasPermission) {
+            if (!registered) {
+                lastSeenSmsTimestamp = System.currentTimeMillis()
+                runCatching {
+                    appContext.contentResolver.registerContentObserver(
+                        Telephony.Sms.Inbox.CONTENT_URI,
+                        true,
+                        this,
+                    )
+                    registered = true
+                }
+            }
+        } else if (registered) {
+            runCatching { appContext.contentResolver.unregisterContentObserver(this) }
+            registered = false
+        }
+    }
+
+    override fun onChange(selfChange: Boolean) {
+        super.onChange(selfChange)
+        if (!BuildConfig.ENABLE_SIDELOAD_SMS_INGESTION) return
+        if (!HandledSettingsStore(appContext).current().smsIngestionEnabled) return
+        if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
+            return
+        }
+
+        scope.launch {
+            ingestNewInboxMessages()
+        }
+    }
+
+    private suspend fun ingestNewInboxMessages() {
+        val since = lastSeenSmsTimestamp
+        val projection = arrayOf(
+            Telephony.Sms._ID,
+            Telephony.Sms.ADDRESS,
+            Telephony.Sms.BODY,
+            Telephony.Sms.DATE,
+        )
+        val selection = "${Telephony.Sms.DATE} > ?"
+        val selectionArgs = arrayOf(since.toString())
+
+        val incoming = mutableListOf<Triple<String, String, Long>>()
+        runCatching {
+            appContext.contentResolver.query(
+                Telephony.Sms.Inbox.CONTENT_URI,
+                projection,
+                selection,
+                selectionArgs,
+                "${Telephony.Sms.DATE} ASC",
+            )?.use { cursor ->
+                val addrIdx = cursor.getColumnIndex(Telephony.Sms.ADDRESS)
+                val bodyIdx = cursor.getColumnIndex(Telephony.Sms.BODY)
+                val dateIdx = cursor.getColumnIndex(Telephony.Sms.DATE)
+                while (cursor.moveToNext()) {
+                    val sender = if (addrIdx >= 0) cursor.getString(addrIdx).orEmpty().ifBlank { "SMS" } else "SMS"
+                    val body = if (bodyIdx >= 0) cursor.getString(bodyIdx).orEmpty().trim() else ""
+                    val date = if (dateIdx >= 0) cursor.getLong(dateIdx) else System.currentTimeMillis()
+                    if (body.isNotEmpty()) {
+                        incoming += Triple(sender, body, date)
+                        if (date > lastSeenSmsTimestamp) {
+                            lastSeenSmsTimestamp = date
+                        }
+                    }
+                }
+            }
+        }
+
+        if (incoming.isEmpty()) return
+
+        val db = HandledDatabase.getInstance(appContext)
+        val signalDao = db.capturedSignalDao()
+        val settingsStore = HandledSettingsStore(appContext)
+        val coordinator = ScheduleCoordinator(appContext, database = db)
+        val pipeline = SignalExtractionPipeline(
+            database = db,
+            settingsProvider = { settingsStore.current() },
+            onEntryCreated = { entry -> coordinator.onEntryCreated(entry) },
+        )
+
+        incoming.forEach { (sender, body, date) ->
+            val duplicate = signalDao.findRecentDuplicate(
+                packageName = SMS_INBOX_PACKAGE_KEY,
+                sender = sender,
+                text = body,
+                sinceMillis = date - (5 * 60 * 1000L),
+            )
+            if (duplicate != null) return@forEach
+
+            val entity = CapturedSignalEntity(
+                packageName = SMS_INBOX_PACKAGE_KEY,
+                title = sender,
+                sender = sender,
+                text = body,
+                postedAt = date,
+                isGroup = false,
+                processed = false,
+            )
+            val id = signalDao.insert(entity)
+            pipeline.processSignal(entity.copy(id = id))
+        }
+    }
+
+    companion object {
+        const val SMS_INBOX_PACKAGE_KEY = "sms.inbox.observer"
+    }
+}

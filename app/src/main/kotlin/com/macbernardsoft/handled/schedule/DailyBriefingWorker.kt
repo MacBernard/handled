@@ -43,23 +43,38 @@ class DailyBriefingWorker(
         val endOfDay = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
 
         val db = HandledDatabase.getInstance(applicationContext)
+        CalendarSyncRepository.syncReadOnly(applicationContext)
         val todayEntries = db.scheduledEntryDao().getConfirmedInRange(startOfDay, endOfDay)
+        val todayCalEvents = db.calendarEventDao().getInRange(startOfDay, endOfDay)
         val settings = HandledSettingsStore(applicationContext).current()
 
+        val unifiedToday = UnifiedActivityMerger.merge(
+            scheduledEntries = todayEntries,
+            calendarEvents = todayCalEvents,
+            autoThreshold = settings.autoConfirmThreshold,
+            zoneId = zone,
+        )
+
         val timeFmt = DateTimeFormatter.ofPattern("h:mm a").withZone(zone)
-        val title = if (todayEntries.isEmpty()) {
+        val title = if (unifiedToday.isEmpty()) {
             "Morning briefing · Clear day ahead"
         } else {
-            "Morning briefing · ${todayEntries.size} confirmed today"
+            "Morning briefing · ${unifiedToday.size} scheduled today"
         }
 
-        val summaryLines = if (todayEntries.isEmpty()) {
-            listOf("No commitments scheduled for today yet.")
+        val summaryLines = if (unifiedToday.isEmpty()) {
+            listOf("No commitments or calendar events scheduled for today yet.")
         } else {
-            todayEntries.map { entry ->
-                val t = timeFmt.format(Instant.ofEpochMilli(entry.scheduledFor))
-                val silentTag = if (entry.confidence >= settings.autoConfirmThreshold) " [auto]" else ""
-                "$t · ${entry.person}: ${entry.title}$silentTag"
+            unifiedToday.map { item ->
+                val t = timeFmt.format(Instant.ofEpochMilli(item.startMillis))
+                val tag = when {
+                    item.isFromCalendar && item.scheduledEntry != null -> " [calendar + caught]"
+                    item.isFromCalendar -> " [From your calendar]"
+                    item.isManual -> " [Manual]"
+                    item.confidence >= settings.autoConfirmThreshold -> " [auto]"
+                    else -> ""
+                }
+                "$t · ${item.title}$tag"
             }
         }
 

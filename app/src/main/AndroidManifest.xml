@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Handled v1 is strictly offline-only: no INTERNET permission anywhere. -->
+    <!-- Handled v1 is strictly offline-only: no INTERNET permission and no AccessibilityService anywhere. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- Optional sideload-gated SMS body ingestion (Prompt F5); Play builds disable this toggle via BuildConfig. -->
+    <uses-permission android:name="android.permission.READ_SMS" />
 
     <application
         android:name=".HandledApplication"

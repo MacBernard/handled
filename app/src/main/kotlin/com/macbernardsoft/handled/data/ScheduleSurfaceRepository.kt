@@ -1,13 +1,15 @@
 package com.macbernardsoft.handled.data
 
 import android.content.Context
+import com.macbernardsoft.handled.schedule.UnifiedActivity
+import com.macbernardsoft.handled.schedule.UnifiedActivityMerger
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /**
  * Privacy-sanitized projection for home-screen widgets (F2) and lock-screen Today's plan (F3).
+ * Merges caught commitments, manual quick-captures, and read-only user calendar events (F4).
  * Strictly contains activity title, time, optional location, and confidence tier —
  * NEVER raw message excerpts, signal content, or extra contact names.
  */
@@ -18,6 +20,7 @@ data class TodaySurfaceItem(
     val location: String?,
     val confidence: Float,
     val isHighConfidence: Boolean,
+    val isFromCalendar: Boolean = false,
 )
 
 class ScheduleSurfaceRepository(
@@ -29,22 +32,29 @@ class ScheduleSurfaceRepository(
         nowMillis: Long = System.currentTimeMillis(),
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): List<TodaySurfaceItem> {
-        // Silently drop any snoozed/ignored items whose start time has arrived.
         database.scheduledEntryDao().dropExpiredSnoozedIgnored(nowMillis)
 
         val today = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
         val endOfDay = today.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
         val autoThreshold = settingsStore.current().autoConfirmThreshold
 
-        val entries = database.scheduledEntryDao().getTodayUpcomingForSurface(
-            fromMillis = nowMillis,
-            toMillis = endOfDay,
+        val entries = database.scheduledEntryDao()
+            .getTodayUpcomingForSurface(fromMillis = nowMillis, toMillis = endOfDay)
+            .filter { it.reminderState != ScheduledEntryEntity.REMINDER_SNOOZED_IGNORED }
+
+        val calEvents = database.calendarEventDao()
+            .getInRange(fromMillis = nowMillis, toMillis = endOfDay)
+
+        val merged = UnifiedActivityMerger.merge(
+            scheduledEntries = entries,
+            calendarEvents = calEvents,
+            autoThreshold = autoThreshold,
+            zoneId = zoneId,
         )
 
-        return entries
-            .filter { it.reminderState != ScheduledEntryEntity.REMINDER_SNOOZED_IGNORED }
+        return merged
             .take(maxItems)
-            .map { toSurfaceItem(it, autoThreshold) }
+            .map { toSurfaceItem(it) }
     }
 
     companion object {
@@ -66,6 +76,17 @@ class ScheduleSurfaceRepository(
             location = entry.location?.trim()?.takeIf { it.isNotEmpty() },
             confidence = entry.confidence,
             isHighConfidence = entry.confidence >= autoThreshold,
+            isFromCalendar = false,
+        )
+
+        fun toSurfaceItem(activity: UnifiedActivity): TodaySurfaceItem = TodaySurfaceItem(
+            id = activity.scheduledEntry?.id ?: -1L,
+            title = activity.title.trim(),
+            scheduledFor = activity.startMillis,
+            location = activity.location?.trim()?.takeIf { it.isNotEmpty() },
+            confidence = activity.confidence,
+            isHighConfidence = activity.isHighConfidence,
+            isFromCalendar = activity.isFromCalendar,
         )
 
         fun formatLockScreenLine(

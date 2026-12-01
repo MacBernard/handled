@@ -345,10 +345,20 @@ private fun UnifiedActivityCard(
                 HandledSecondaryButton(text = "Reply / Draft", onClick = onDraftMessage)
                 HandledSecondaryButton(text = "Change", onClick = onChangeTime)
                 TextButton(onClick = onCantMakeIt) {
-                    Text("Can't make it", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        "Can't make it",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
                 TextButton(onClick = onDismiss) {
-                    Text("Dismiss", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        "Dismiss",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
             }
         } else {

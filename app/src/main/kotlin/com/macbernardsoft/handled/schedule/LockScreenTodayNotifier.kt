@@ -62,7 +62,7 @@ object LockScreenTodayNotifier {
             appContext,
             HandledNotificationChannels.CHANNEL_LOCKSCREEN_TODAY,
         )
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle("Today's plan")
             .setContentText(
                 if (items.isEmpty()) {
@@ -72,7 +72,8 @@ object LockScreenTodayNotifier {
                 },
             )
             .setStyle(inboxStyle)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_EVENT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setSilent(true)

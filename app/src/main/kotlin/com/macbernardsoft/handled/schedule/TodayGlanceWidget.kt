@@ -223,6 +223,7 @@ class SurfaceRefreshReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 TodayGlanceWidget().updateAll(appContext)
+                NextEntryWidgetProvider.requestRefresh(appContext)
                 LockScreenTodayNotifier.refresh(appContext)
             } finally {
                 pendingResult.finish()
@@ -254,6 +255,7 @@ class SurfacePeriodicRefreshWorker(
     override suspend fun doWork(): Result {
         runCatching { CalendarSyncRepository.syncReadOnly(applicationContext) }
         runCatching { TodayGlanceWidget().updateAll(applicationContext) }
+        runCatching { NextEntryWidgetProvider.requestRefresh(applicationContext) }
         runCatching { LockScreenTodayNotifier.refresh(applicationContext) }
         return Result.success()
     }
@@ -269,6 +271,7 @@ class MidnightSurfaceRefreshWorker(
     override suspend fun doWork(): Result {
         runCatching { CalendarSyncRepository.syncReadOnly(applicationContext) }
         runCatching { TodayGlanceWidget().updateAll(applicationContext) }
+        runCatching { NextEntryWidgetProvider.requestRefresh(applicationContext) }
         runCatching { LockScreenTodayNotifier.refresh(applicationContext) }
         SurfaceRefreshScheduler.scheduleNextMidnight(applicationContext)
         return Result.success()

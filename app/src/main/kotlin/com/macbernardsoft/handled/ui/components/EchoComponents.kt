@@ -134,6 +134,8 @@ fun HandledPrimaryButton(
             text = text,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
             color = fg,
         )
     }
@@ -162,6 +164,8 @@ fun HandledSecondaryButton(
         Text(
             text = text,
             style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            softWrap = false,
             color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }

@@ -1,5 +1,6 @@
 package com.macbernardsoft.handled.schedule
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
@@ -10,11 +11,14 @@ object HandledNotificationChannels {
     const val CHANNEL_FULL_ALARM = "handled_full_alarm_v1"
     const val CHANNEL_BRIEFING = "handled_daily_briefing_v1"
     const val CHANNEL_CONFLICT = "handled_conflict_counselor_v1"
-    const val CHANNEL_LOCKSCREEN_TODAY = "handled_lockscreen_today_v1"
+    private const val LEGACY_CHANNEL_LOCKSCREEN_TODAY_V1 = "handled_lockscreen_today_v1"
+    const val CHANNEL_LOCKSCREEN_TODAY = "handled_lockscreen_today_v2"
     const val CHANNEL_WEEKLY_DIGEST = "handled_weekly_digest_v1"
 
     fun ensureCreated(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        // Remove v1 LOW-importance channel (Android 12/13+ hides IMPORTANCE_LOW notifications on lock screens).
+        runCatching { manager.deleteNotificationChannel(LEGACY_CHANNEL_LOCKSCREEN_TODAY_V1) }
         val channels = listOf(
             NotificationChannel(
                 CHANNEL_PROVISIONAL,
@@ -55,12 +59,14 @@ object HandledNotificationChannels {
             NotificationChannel(
                 CHANNEL_LOCKSCREEN_TODAY,
                 "Today's plan (Lock screen)",
-                NotificationManager.IMPORTANCE_LOW,
+                NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
                 description = "Persistent silent lock-screen overview of activities remaining today."
                 setSound(null, null)
                 enableVibration(false)
+                enableLights(false)
                 setShowBadge(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             },
             NotificationChannel(
                 CHANNEL_WEEKLY_DIGEST,

@@ -219,7 +219,7 @@ fun TabularStatItem(
 ) {
     Row(
         modifier = modifier,
-        verticalAlignment = Alignment.Baseline,
+        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
@@ -229,10 +229,12 @@ fun TabularStatItem(
         )
         Text(
             text = value,
-            fontFamily = HandledFontFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 18.sp,
-            fontFeatureSettings = "tnum",
+            style = MaterialTheme.typography.titleLarge.copy(
+                fontFamily = HandledFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 18.sp,
+                fontFeatureSettings = "tnum",
+            ),
             color = if (accentValue) {
                 MaterialTheme.colorScheme.primary
             } else {

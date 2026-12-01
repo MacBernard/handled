@@ -63,19 +63,29 @@ class SignalExtractionPipeline(
 
         val createdEntry = if (resolvedStatus != null) {
             val defaultWhen = candidate.dateTime ?: (signal.postedAt + DEFAULT_UNSPECIFIED_DELAY_MS)
-            val entry = ScheduledEntryEntity(
-                title = candidate.action.ifBlank { "Commitment from ${candidate.person}" },
+            val resolvedTitle = candidate.action.ifBlank { "Commitment from ${candidate.person}" }
+            val existing = database.scheduledEntryDao().findActiveDuplicate(
                 person = candidate.person,
+                title = resolvedTitle,
                 scheduledFor = defaultWhen,
-                sourceSignalId = signal.id,
-                status = resolvedStatus,
-                reminderState = ScheduledEntryEntity.REMINDER_PENDING,
-                confidence = candidate.clampedConfidence,
-                createdAt = now,
-                updatedAt = now,
             )
-            val insertedId = database.scheduledEntryDao().insert(entry)
-            entry.copy(id = insertedId)
+            if (existing != null) {
+                existing
+            } else {
+                val entry = ScheduledEntryEntity(
+                    title = resolvedTitle,
+                    person = candidate.person,
+                    scheduledFor = defaultWhen,
+                    sourceSignalId = signal.id,
+                    status = resolvedStatus,
+                    reminderState = ScheduledEntryEntity.REMINDER_PENDING,
+                    confidence = candidate.clampedConfidence,
+                    createdAt = now,
+                    updatedAt = now,
+                )
+                val insertedId = database.scheduledEntryDao().insert(entry)
+                entry.copy(id = insertedId)
+            }
         } else {
             null
         }

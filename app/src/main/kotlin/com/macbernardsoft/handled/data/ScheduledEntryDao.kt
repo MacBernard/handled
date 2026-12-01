@@ -18,6 +18,22 @@ interface ScheduledEntryDao {
         """
         SELECT * FROM scheduled_entries
         WHERE status IN ('CONFIRMED', 'PROVISIONAL')
+          AND person = :person
+          AND title = :title
+          AND scheduled_for = :scheduledFor
+        LIMIT 1
+        """,
+    )
+    suspend fun findActiveDuplicate(
+        person: String,
+        title: String,
+        scheduledFor: Long,
+    ): ScheduledEntryEntity?
+
+    @Query(
+        """
+        SELECT * FROM scheduled_entries
+        WHERE status IN ('CONFIRMED', 'PROVISIONAL')
         ORDER BY scheduled_for ASC
         """,
     )

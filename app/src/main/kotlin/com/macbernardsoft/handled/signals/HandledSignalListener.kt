@@ -168,6 +168,8 @@ class HandledSignalListener : NotificationListenerService() {
     }
 
     companion object {
-        private const val DUPLICATE_WINDOW_MS = 10_000L
+        // WhatsApp frequently re-posts existing notifications when other chats arrive;
+        // a 5-minute dedupe window prevents duplicate captures/entries.
+        private const val DUPLICATE_WINDOW_MS = 5 * 60 * 1000L
     }
 }

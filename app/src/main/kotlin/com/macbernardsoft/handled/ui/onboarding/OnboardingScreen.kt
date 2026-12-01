@@ -4,8 +4,9 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,16 +15,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,9 +31,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.macbernardsoft.handled.data.OnboardingPreferences
@@ -46,6 +44,18 @@ import com.macbernardsoft.handled.signals.HandledPermission
 import com.macbernardsoft.handled.signals.HandledPermissionInspector
 import com.macbernardsoft.handled.signals.PRIVACY_PROMISE_VERBATIM
 import com.macbernardsoft.handled.signals.PermissionsSnapshot
+import com.macbernardsoft.handled.ui.components.EchoFluidOrbBackdrop
+import com.macbernardsoft.handled.ui.components.EchoLimePillButton
+import com.macbernardsoft.handled.ui.components.EchoSourcePill
+import com.macbernardsoft.handled.ui.components.HoldToConfirmRingButton
+import com.macbernardsoft.handled.ui.components.LiquidGlassCard
+import com.macbernardsoft.handled.ui.theme.CoddyRoundFontFamily
+import com.macbernardsoft.handled.ui.theme.EchoAmber
+import com.macbernardsoft.handled.ui.theme.EchoCoral
+import com.macbernardsoft.handled.ui.theme.EchoInk
+import com.macbernardsoft.handled.ui.theme.EchoLime
+import com.macbernardsoft.handled.ui.theme.EchoMuted
+import com.macbernardsoft.handled.ui.theme.EchoPaper
 
 private const val TOTAL_STEPS = 7 // 0 = Welcome, 1..5 = Permissions, 6 = Privacy Promise
 
@@ -68,7 +78,6 @@ fun OnboardingScreen(
     fun refreshSnapshot() {
         val currentSkipped = preferences.getSkippedPermissions()
         val updated = HandledPermissionInspector.inspect(context, currentSkipped)
-        // Clear skipped marker automatically if user later granted the permission.
         updated.diagnostics.filter { it.isGranted }.forEach { diag ->
             if (diag.permission in currentSkipped) {
                 preferences.clearSkipped(diag.permission)
@@ -100,141 +109,176 @@ fun OnboardingScreen(
         }
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-    ) { innerPadding ->
-        Column(
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(EchoInk),
+    ) {
+        EchoFluidOrbBackdrop(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 24.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
+                .fillMaxWidth()
+                .height(300.dp)
+                .align(Alignment.TopEnd),
+        )
+
+        Scaffold(
+            containerColor = Color.Transparent,
+        ) { innerPadding ->
             Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState()),
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(horizontal = 24.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
                 ) {
-                    Text(
-                        text = "Step ${currentStep + 1} of $TOTAL_STEPS",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    if (currentStep > 0) {
-                        TextButton(onClick = { currentStep = (currentStep - 1).coerceAtLeast(0) }) {
-                            Text("Back")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "handled",
+                            fontFamily = CoddyRoundFontFamily,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 20.sp,
+                            color = EchoLime,
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "Step ${currentStep + 1} / $TOTAL_STEPS",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = EchoMuted,
+                            )
+                            if (currentStep > 0) {
+                                TextButton(onClick = { currentStep = (currentStep - 1).coerceAtLeast(0) }) {
+                                    Text("Back", color = EchoPaper)
+                                }
+                            }
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    LinearProgressIndicator(
+                        progress = { (currentStep + 1).toFloat() / TOTAL_STEPS.toFloat() },
+                        color = EchoLime,
+                        trackColor = Color.White.copy(alpha = 0.08f),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    Spacer(modifier = Modifier.height(28.dp))
+
+                    when (currentStep) {
+                        0 -> WelcomeStepContent()
+                        in 1..5 -> {
+                            val permission = HandledPermission.onboardingOrder[currentStep - 1]
+                            val diagnostic = snapshot.diagnosticFor(permission)
+                            PermissionStepContent(
+                                stepIndex = currentStep,
+                                permission = permission,
+                                isGranted = diagnostic.isGranted,
+                                exactAlarmMode = snapshot.exactAlarmMode,
+                                listenerNeedsConfirmation =
+                                    permission == HandledPermission.NOTIFICATION_LISTENER &&
+                                        listenerNeedsConfirmation &&
+                                        !diagnostic.isGranted,
+                            )
+                        }
+                        else -> PrivacyPromiseStepContent(snapshot = snapshot)
+                    }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
-
-                LinearProgressIndicator(
-                    progress = { (currentStep + 1).toFloat() / TOTAL_STEPS.toFloat() },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                Spacer(modifier = Modifier.height(28.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
                 when (currentStep) {
-                    0 -> WelcomeStepContent()
-                    in 1..5 -> {
-                        val permission = HandledPermission.onboardingOrder[currentStep - 1]
-                        val diagnostic = snapshot.diagnosticFor(permission)
-                        PermissionStepContent(
-                            stepIndex = currentStep,
-                            permission = permission,
-                            isGranted = diagnostic.isGranted,
-                            exactAlarmMode = snapshot.exactAlarmMode,
-                            listenerNeedsConfirmation =
-                                permission == HandledPermission.NOTIFICATION_LISTENER &&
-                                    listenerNeedsConfirmation &&
-                                    !diagnostic.isGranted,
+                    0 -> {
+                        EchoLimePillButton(
+                            text = "Get started",
+                            onClick = { currentStep = 1 },
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    else -> PrivacyPromiseStepContent(snapshot = snapshot)
-                }
-            }
+                    in 1..5 -> {
+                        val permission = HandledPermission.onboardingOrder[currentStep - 1]
+                        val isGranted = snapshot.diagnosticFor(permission).isGranted
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            when (currentStep) {
-                0 -> {
-                    Button(
-                        onClick = { currentStep = 1 },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Get started")
-                    }
-                }
-                in 1..5 -> {
-                    val permission = HandledPermission.onboardingOrder[currentStep - 1]
-                    val isGranted = snapshot.diagnosticFor(permission).isGranted
-
-                    PermissionStepActions(
-                        permission = permission,
-                        isGranted = isGranted,
-                        onPrimaryAction = {
-                            if (isGranted) {
-                                preferences.clearSkipped(permission)
-                                refreshSnapshot()
-                                currentStep += 1
-                            } else {
-                                when (permission) {
-                                    HandledPermission.POST_NOTIFICATIONS -> {
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                            lastRequestedPermission = permission
-                                            runtimePermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                        } else {
+                        PermissionStepActions(
+                            permission = permission,
+                            isGranted = isGranted,
+                            onPrimaryAction = {
+                                if (isGranted) {
+                                    preferences.clearSkipped(permission)
+                                    refreshSnapshot()
+                                    currentStep += 1
+                                } else {
+                                    when (permission) {
+                                        HandledPermission.POST_NOTIFICATIONS -> {
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                                lastRequestedPermission = permission
+                                                runtimePermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                            } else {
+                                                context.startActivity(
+                                                    HandledPermissionInspector.buildAppDetailsSettingsIntent(context),
+                                                )
+                                            }
+                                        }
+                                        HandledPermission.NOTIFICATION_LISTENER -> {
+                                            listenerNeedsConfirmation = true
                                             context.startActivity(
-                                                HandledPermissionInspector.buildAppDetailsSettingsIntent(context),
+                                                HandledPermissionInspector.buildNotificationListenerSettingsIntent(),
+                                            )
+                                        }
+                                        HandledPermission.READ_CALL_LOG -> {
+                                            lastRequestedPermission = permission
+                                            runtimePermissionLauncher.launch(Manifest.permission.READ_CALL_LOG)
+                                        }
+                                        HandledPermission.READ_CALENDAR -> {
+                                            lastRequestedPermission = permission
+                                            runtimePermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
+                                        }
+                                        HandledPermission.SCHEDULE_EXACT_ALARM -> {
+                                            context.startActivity(
+                                                HandledPermissionInspector.buildExactAlarmSettingsIntent(context),
                                             )
                                         }
                                     }
-                                    HandledPermission.NOTIFICATION_LISTENER -> {
-                                        listenerNeedsConfirmation = true
-                                        context.startActivity(
-                                            HandledPermissionInspector.buildNotificationListenerSettingsIntent(),
-                                        )
-                                    }
-                                    HandledPermission.READ_CALL_LOG -> {
-                                        lastRequestedPermission = permission
-                                        runtimePermissionLauncher.launch(Manifest.permission.READ_CALL_LOG)
-                                    }
-                                    HandledPermission.READ_CALENDAR -> {
-                                        lastRequestedPermission = permission
-                                        runtimePermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
-                                    }
-                                    HandledPermission.SCHEDULE_EXACT_ALARM -> {
-                                        context.startActivity(
-                                            HandledPermissionInspector.buildExactAlarmSettingsIntent(context),
-                                        )
-                                    }
                                 }
+                            },
+                            onSkip = {
+                                preferences.markSkipped(permission)
+                                listenerNeedsConfirmation = false
+                                refreshSnapshot()
+                                currentStep += 1
+                            },
+                        )
+                    }
+                    else -> {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            HoldToConfirmRingButton(
+                                idleLabel = "HOLD",
+                                onConfirmed = {
+                                    preferences.setOnboardingCompleted(true)
+                                    onFinished()
+                                },
+                            )
+                            TextButton(
+                                onClick = {
+                                    preferences.setOnboardingCompleted(true)
+                                    onFinished()
+                                },
+                            ) {
+                                Text("Or tap to enter Handled immediately", color = EchoMuted)
                             }
-                        },
-                        onSkip = {
-                            preferences.markSkipped(permission)
-                            listenerNeedsConfirmation = false
-                            refreshSnapshot()
-                            currentStep += 1
-                        },
-                    )
-                }
-                else -> {
-                    Button(
-                        onClick = {
-                            preferences.setOnboardingCompleted(true)
-                            onFinished()
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Enter Handled")
+                        }
                     }
                 }
             }
@@ -245,45 +289,39 @@ fun OnboardingScreen(
 @Composable
 private fun WelcomeStepContent() {
     Text(
-        text = "Welcome to Handled",
-        style = MaterialTheme.typography.headlineMedium,
-        fontWeight = FontWeight.SemiBold,
+        text = "Zero-entry scheduling.",
+        style = MaterialTheme.typography.headlineLarge,
+        color = EchoPaper,
     )
-    Spacer(modifier = Modifier.height(16.dp))
+    Spacer(modifier = Modifier.height(14.dp))
     Text(
         text = "Handled reads incoming message notifications, your calendar, and (later) email, then schedules commitments and reminds you automatically — without asking you to type.",
         style = MaterialTheme.typography.bodyLarge,
-        color = MaterialTheme.colorScheme.onSurface,
+        color = EchoMuted,
     )
-    Spacer(modifier = Modifier.height(24.dp))
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-        ),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+    Spacer(modifier = Modifier.height(22.dp))
+    LiquidGlassCard(accentGlow = true) {
+        Text(
+            text = "What we will ask next",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = EchoLime,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        HandledPermission.onboardingOrder.forEachIndexed { index, permission ->
             Text(
-                text = "What we will ask next",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
+                text = "0${index + 1} · ${permission.title}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = EchoPaper,
             )
-            HandledPermission.onboardingOrder.forEachIndexed { index, permission ->
-                Text(
-                    text = "${index + 1}. ${permission.title}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Text(
-                text = "Every permission is optional to skip, though skipping runs Handled in degraded mode and shows what is affected in Diagnostics.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Spacer(modifier = Modifier.height(6.dp))
         }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Any permission can be skipped; skipped items run in degraded mode and stay visible in Diagnostics.",
+            style = MaterialTheme.typography.bodySmall,
+            color = EchoMuted,
+        )
     }
 }
 
@@ -295,32 +333,18 @@ private fun PermissionStepContent(
     exactAlarmMode: ExactAlarmMode,
     listenerNeedsConfirmation: Boolean,
 ) {
-    Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = if (isGranted) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.secondaryContainer
-        },
-    ) {
-        Text(
-            text = if (isGranted) "Permission $stepIndex of 5 · Verified" else "Permission $stepIndex of 5",
-            style = MaterialTheme.typography.labelMedium,
-            color = if (isGranted) {
-                MaterialTheme.colorScheme.onPrimaryContainer
-            } else {
-                MaterialTheme.colorScheme.onSecondaryContainer
-            },
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-        )
-    }
+    EchoSourcePill(
+        primary = "Permission $stepIndex of 5",
+        secondary = if (isGranted) "verified" else "required for full mode",
+        accentColor = if (isGranted) EchoLime else EchoAmber,
+    )
 
     Spacer(modifier = Modifier.height(16.dp))
 
     Text(
         text = permission.title,
-        style = MaterialTheme.typography.headlineSmall,
-        fontWeight = FontWeight.SemiBold,
+        style = MaterialTheme.typography.headlineMedium,
+        color = EchoPaper,
     )
 
     Spacer(modifier = Modifier.height(12.dp))
@@ -328,6 +352,7 @@ private fun PermissionStepContent(
     Text(
         text = permission.oneSentenceReason,
         style = MaterialTheme.typography.bodyLarge,
+        color = EchoMuted,
     )
 
     Spacer(modifier = Modifier.height(20.dp))
@@ -388,12 +413,11 @@ private fun PermissionStepActions(
             else -> "Allow ${permission.title}"
         }
 
-        Button(
+        EchoLimePillButton(
+            text = primaryLabel,
             onClick = onPrimaryAction,
             modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(primaryLabel)
-        }
+        )
 
         if (!isGranted) {
             val skipLabel = if (permission == HandledPermission.SCHEDULE_EXACT_ALARM) {
@@ -405,7 +429,7 @@ private fun PermissionStepActions(
                 onClick = onSkip,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(skipLabel)
+                Text(skipLabel, color = EchoMuted)
             }
         }
     }
@@ -416,39 +440,32 @@ private fun PrivacyPromiseStepContent(snapshot: PermissionsSnapshot) {
     Text(
         text = "Your privacy promise",
         style = MaterialTheme.typography.headlineMedium,
-        fontWeight = FontWeight.SemiBold,
+        color = EchoPaper,
     )
 
-    Spacer(modifier = Modifier.height(20.dp))
+    Spacer(modifier = Modifier.height(18.dp))
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-        ),
-    ) {
+    LiquidGlassCard(accentGlow = true) {
         Text(
             text = PRIVACY_PROMISE_VERBATIM,
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(20.dp),
+            fontWeight = FontWeight.SemiBold,
+            color = EchoLime,
         )
     }
 
-    Spacer(modifier = Modifier.height(20.dp))
+    Spacer(modifier = Modifier.height(16.dp))
 
     if (snapshot.isDegraded) {
         StatusNoticeCard(
             title = "Starting in degraded mode (${snapshot.missingCount} permission(s) missing)",
-            body = "You can inspect every permission and grant any missing ones anytime from Diagnostics.",
+            body = "You can inspect every permission and grant missing ones anytime from Diagnostics.",
             isPositive = false,
         )
     } else {
         StatusNoticeCard(
-            title = "All permissions granted",
-            body = "Handled is ready to watch signals and schedule reminders locally on this phone.",
+            title = "All 5 permissions verified",
+            body = "Hold the depth ring below to seal local consent and enter Handled.",
             isPositive = true,
         )
     }
@@ -460,39 +477,21 @@ private fun StatusNoticeCard(
     body: String,
     isPositive: Boolean,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isPositive) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.errorContainer
-            },
-        ),
+    LiquidGlassCard(
+        accentGlow = isPositive,
+        warningGlow = !isPositive,
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = if (isPositive) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onErrorContainer
-                },
-            )
-            Text(
-                text = body,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (isPositive) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onErrorContainer
-                },
-            )
-        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = if (isPositive) EchoLime else EchoCoral,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodyMedium,
+            color = EchoPaper,
+        )
     }
 }

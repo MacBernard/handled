@@ -11,6 +11,8 @@ import androidx.core.app.NotificationCompat
 import com.macbernardsoft.handled.data.AllowlistDefaults
 import com.macbernardsoft.handled.data.CapturedSignalEntity
 import com.macbernardsoft.handled.data.HandledDatabase
+import com.macbernardsoft.handled.data.HandledSettingsStore
+import com.macbernardsoft.handled.extract.SignalExtractionPipeline
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -57,17 +59,23 @@ class HandledSignalListener : NotificationListenerService() {
             )
             if (duplicate != null) return@launch
 
-            signalDao.insert(
-                CapturedSignalEntity(
-                    packageName = parsed.packageName,
-                    title = parsed.title,
-                    sender = parsed.sender,
-                    text = parsed.text,
-                    postedAt = parsed.postedAt,
-                    isGroup = parsed.isGroup,
-                    processed = false,
-                ),
+            val signalEntity = CapturedSignalEntity(
+                packageName = parsed.packageName,
+                title = parsed.title,
+                sender = parsed.sender,
+                text = parsed.text,
+                postedAt = parsed.postedAt,
+                isGroup = parsed.isGroup,
+                processed = false,
             )
+            val signalId = signalDao.insert(signalEntity)
+
+            val settingsStore = HandledSettingsStore(applicationContext)
+            val pipeline = SignalExtractionPipeline(
+                database = db,
+                settingsProvider = { settingsStore.current() },
+            )
+            pipeline.processSignal(signalEntity.copy(id = signalId))
         }
     }
 

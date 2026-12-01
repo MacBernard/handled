@@ -15,14 +15,18 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         AppMetaEntity::class,
         CapturedSignalEntity::class,
         AllowedPackageEntity::class,
+        ExtractionLogEntity::class,
+        ScheduledEntryEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class HandledDatabase : RoomDatabase() {
     abstract fun appMetaDao(): AppMetaDao
     abstract fun capturedSignalDao(): CapturedSignalDao
     abstract fun allowedPackageDao(): AllowedPackageDao
+    abstract fun extractionLogDao(): ExtractionLogDao
+    abstract fun scheduledEntryDao(): ScheduledEntryDao
 
     companion object {
         const val DATABASE_NAME = "handled.db"

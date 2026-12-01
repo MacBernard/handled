@@ -1,0 +1,125 @@
+package com.macbernardsoft.handled.extract
+
+import com.macbernardsoft.handled.data.CapturedSignalEntity
+import com.macbernardsoft.handled.data.ExtractionLogEntity
+import com.macbernardsoft.handled.data.HandledDatabase
+import com.macbernardsoft.handled.data.HandledSettings
+import com.macbernardsoft.handled.data.ScheduledEntryEntity
+
+data class ExtractionOutcome(
+    val candidate: CommitmentCandidate,
+    val tier: AutonomyTier,
+    val scheduledEntry: ScheduledEntryEntity?,
+    val logId: Long,
+)
+
+/**
+ * Runs commitment extraction for each captured signal, creates confirmed or provisional
+ * schedule entries per confidence tier, logs every extraction to `extraction_log`,
+ * and marks the captured signal as processed.
+ */
+class SignalExtractionPipeline(
+    private val database: HandledDatabase,
+    private val settingsProvider: () -> HandledSettings,
+    private val engine: ExtractionEngine = ExtractionEngineRouter(
+        ruleBasedExtractor = RuleBasedExtractor(),
+        onDeviceModelExtractor = OnDeviceModelExtractor(
+            isFeatureEnabled = { settingsProvider().useOnDeviceModel },
+            fallback = RuleBasedExtractor(),
+        ),
+        configProvider = { settingsProvider().toExtractionConfig() },
+    ),
+    private val onEntryCreated: (ScheduledEntryEntity) -> Unit = {},
+) {
+    suspend fun processSignal(signal: CapturedSignalEntity): ExtractionOutcome {
+        val settings = settingsProvider()
+        val config = settings.toExtractionConfig()
+        val input = SignalInput(
+            id = signal.id,
+            packageName = signal.packageName,
+            title = signal.title,
+            sender = signal.sender,
+            text = signal.text,
+            postedAt = signal.postedAt,
+            isGroup = signal.isGroup,
+        )
+
+        val candidate = engine.extract(input, nowMillis = signal.postedAt)
+        val tier = config.classify(candidate.clampedConfidence)
+        val now = System.currentTimeMillis()
+
+        // When silent mode is enabled ("ask before scheduling" == false), provisional items
+        // are auto-confirmed silently rather than raising one-tap questions.
+        val resolvedStatus = when (tier) {
+            AutonomyTier.AUTO_CONFIRM -> ScheduledEntryEntity.STATUS_CONFIRMED
+            AutonomyTier.PROVISIONAL_ASK ->
+                if (settings.askBeforeScheduling) {
+                    ScheduledEntryEntity.STATUS_PROVISIONAL
+                } else {
+                    ScheduledEntryEntity.STATUS_CONFIRMED
+                }
+            AutonomyTier.IGNORE -> null
+        }
+
+        val createdEntry = if (resolvedStatus != null) {
+            val defaultWhen = candidate.dateTime ?: (signal.postedAt + DEFAULT_UNSPECIFIED_DELAY_MS)
+            val entry = ScheduledEntryEntity(
+                title = candidate.action.ifBlank { "Commitment from ${candidate.person}" },
+                person = candidate.person,
+                scheduledFor = defaultWhen,
+                sourceSignalId = signal.id,
+                status = resolvedStatus,
+                reminderState = ScheduledEntryEntity.REMINDER_PENDING,
+                confidence = candidate.clampedConfidence,
+                createdAt = now,
+                updatedAt = now,
+            )
+            val insertedId = database.scheduledEntryDao().insert(entry)
+            entry.copy(id = insertedId)
+        } else {
+            null
+        }
+
+        val logOutcome = when (resolvedStatus) {
+            ScheduledEntryEntity.STATUS_CONFIRMED -> ExtractionLogEntity.OUTCOME_CONFIRMED
+            ScheduledEntryEntity.STATUS_PROVISIONAL -> ExtractionLogEntity.OUTCOME_PROVISIONAL
+            else -> ExtractionLogEntity.OUTCOME_IGNORED
+        }
+
+        val logId = database.extractionLogDao().insert(
+            ExtractionLogEntity(
+                signalId = signal.id,
+                packageName = signal.packageName,
+                sender = signal.sender,
+                inputText = signal.text,
+                engineName = engine.engineName,
+                candidatePerson = candidate.person,
+                candidateAction = candidate.action,
+                candidateDateTime = candidate.dateTime,
+                confidence = candidate.clampedConfidence,
+                tier = tier.name,
+                outcome = logOutcome,
+                reasoning = candidate.reasoning,
+                scheduledEntryId = createdEntry?.id,
+                createdAt = now,
+            ),
+        )
+
+        database.capturedSignalDao().markProcessed(signal.id)
+
+        if (createdEntry != null) {
+            onEntryCreated(createdEntry)
+        }
+
+        return ExtractionOutcome(
+            candidate = candidate,
+            tier = tier,
+            scheduledEntry = createdEntry,
+            logId = logId,
+        )
+    }
+
+    companion object {
+        private const val DEFAULT_UNSPECIFIED_DELAY_MS = 2 * 60 * 60 * 1000L // +2 hours fallback
+    }
+}

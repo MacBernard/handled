@@ -13,6 +13,7 @@ import com.macbernardsoft.handled.data.CapturedSignalEntity
 import com.macbernardsoft.handled.data.HandledDatabase
 import com.macbernardsoft.handled.data.HandledSettingsStore
 import com.macbernardsoft.handled.extract.SignalExtractionPipeline
+import com.macbernardsoft.handled.schedule.ScheduleCoordinator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -71,9 +72,11 @@ class HandledSignalListener : NotificationListenerService() {
             val signalId = signalDao.insert(signalEntity)
 
             val settingsStore = HandledSettingsStore(applicationContext)
+            val coordinator = ScheduleCoordinator(applicationContext, database = db)
             val pipeline = SignalExtractionPipeline(
                 database = db,
                 settingsProvider = { settingsStore.current() },
+                onEntryCreated = { entry -> coordinator.onEntryCreated(entry) },
             )
             pipeline.processSignal(signalEntity.copy(id = signalId))
         }

@@ -34,6 +34,23 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <receiver
+            android:name=".schedule.ScheduleActionReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".schedule.ReminderAlarmReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".schedule.BootRescheduleReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

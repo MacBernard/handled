@@ -1,0 +1,35 @@
+package com.macbernardsoft.handled.schedule
+
+import android.app.AlarmManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/**
+ * Re-registers exact alarms after device reboot or when exact-alarm permission is granted.
+ */
+class BootRescheduleReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val action = intent.action ?: return
+        if (action != Intent.ACTION_BOOT_COMPLETED &&
+            action != AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED
+        ) {
+            return
+        }
+
+        val pendingResult = goAsync()
+        val appContext = context.applicationContext
+
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                ScheduleCoordinator(appContext).rescheduleAllFutureConfirmed()
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+}

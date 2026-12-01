@@ -1,6 +1,7 @@
 package com.macbernardsoft.handled.schedule
 
 import android.content.Context
+import com.macbernardsoft.handled.data.CapturedSignalEntity
 import com.macbernardsoft.handled.data.ExtractionLogEntity
 import com.macbernardsoft.handled.data.HandledDatabase
 import com.macbernardsoft.handled.data.ScheduledEntryEntity
@@ -150,6 +151,56 @@ class ScheduleCoordinator(
                 )
             }
         }
+    }
+
+    suspend fun addManualQuickCapture(
+        title: String,
+        person: String,
+        scheduledForMillis: Long,
+        linkedSignal: CapturedSignalEntity?,
+    ): ScheduledEntryEntity {
+        val now = System.currentTimeMillis()
+        val entry = ScheduledEntryEntity(
+            title = title,
+            person = person,
+            scheduledFor = scheduledForMillis,
+            sourceSignalId = linkedSignal?.id,
+            status = ScheduledEntryEntity.STATUS_CONFIRMED,
+            reminderState = ScheduledEntryEntity.REMINDER_PENDING,
+            confidence = 1.0f,
+            createdAt = now,
+            updatedAt = now,
+            isManualCapture = true,
+        )
+        val entryId = database.scheduledEntryDao().insert(entry)
+        val saved = entry.copy(id = entryId)
+
+        database.extractionLogDao().insert(
+            ExtractionLogEntity(
+                signalId = linkedSignal?.id,
+                packageName = linkedSignal?.packageName ?: "manual.quick_capture",
+                sender = linkedSignal?.sender ?: person,
+                inputText = linkedSignal?.text ?: title,
+                engineName = "manual_quick_capture",
+                candidatePerson = person,
+                candidateAction = title,
+                candidateDateTime = scheduledForMillis,
+                confidence = 1.0f,
+                tier = "MANUAL",
+                outcome = ExtractionLogEntity.OUTCOME_MANUAL_CAPTURE,
+                reasoning = if (linkedSignal != null) {
+                    "Manually added via Quick Capture; linked to missed signal #${linkedSignal.id}."
+                } else {
+                    "Manually added via Quick Capture (no matching captured signal)."
+                },
+                scheduledEntryId = entryId,
+                createdAt = now,
+            ),
+        )
+
+        scheduler.scheduleForConfirmedEntry(saved)
+        NextEntryWidgetProvider.requestRefresh(appContext)
+        return saved
     }
 
     suspend fun rescheduleAllFutureConfirmed() {

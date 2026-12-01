@@ -34,6 +34,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
+import com.macbernardsoft.handled.DebugSignals
 import com.macbernardsoft.handled.Diagnostics
 import com.macbernardsoft.handled.R
 import com.macbernardsoft.handled.data.DefaultDataRepository
@@ -76,6 +77,7 @@ fun MainScreen(
                 isDegraded = snapshot.isDegraded,
                 missingPermissionsCount = snapshot.missingCount,
                 onOpenDiagnostics = { onItemClick(Diagnostics) },
+                onOpenDebugSignals = { onItemClick(DebugSignals) },
                 modifier = modifier,
             )
         }
@@ -93,6 +95,7 @@ internal fun MainScreen(
     isDegraded: Boolean = false,
     missingPermissionsCount: Int = 0,
     onOpenDiagnostics: () -> Unit = {},
+    onOpenDebugSignals: () -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier,
@@ -163,6 +166,13 @@ internal fun MainScreen(
                         Text(if (isDegraded) "Open Diagnostics" else "View Permission Diagnostics")
                     }
                 }
+            }
+
+            Button(
+                onClick = onOpenDebugSignals,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Debug: Last 50 Captured Signals")
             }
 
             Card(

@@ -1,0 +1,123 @@
+package com.macbernardsoft.handled.signals
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NotificationFilterTest {
+    private val defaultAllowed = setOf(
+        "com.whatsapp",
+        "com.whatsapp.w4b",
+        "com.google.android.apps.messaging",
+        "org.telegram.messenger",
+        "com.facebook.orca",
+    )
+
+    private fun baseInput(
+        packageName: String = "com.whatsapp",
+        title: String? = "Mom",
+        text: String? = "I'll come by 4",
+        isOngoing: Boolean = false,
+        isForegroundService: Boolean = false,
+        isNoClear: Boolean = false,
+        isGroupSummary: Boolean = false,
+        hasProgress: Boolean = false,
+        isMedia: Boolean = false,
+        isSilent: Boolean = false,
+        conversationTitle: String? = null,
+        messagingPersonName: String? = null,
+        latestMessageSender: String? = null,
+        latestMessageText: String? = null,
+        bigText: String? = null,
+        textLines: List<String> = emptyList(),
+        isGroupConversation: Boolean = false,
+    ) = RawNotificationInput(
+        packageName = packageName,
+        postTime = 1_700_000_000_000L,
+        isOngoing = isOngoing,
+        isForegroundService = isForegroundService,
+        isNoClear = isNoClear,
+        isGroupSummary = isGroupSummary,
+        hasProgress = hasProgress,
+        isMedia = isMedia,
+        isSilent = isSilent,
+        title = title,
+        conversationTitle = conversationTitle,
+        messagingPersonName = messagingPersonName,
+        latestMessageSender = latestMessageSender,
+        latestMessageText = latestMessageText,
+        bigText = bigText,
+        text = text,
+        textLines = textLines,
+        isGroupConversation = isGroupConversation,
+    )
+
+    @Test
+    fun allowsDirectWhatsAppMessage() {
+        val parsed = NotificationFilter.filterAndParse(baseInput(), defaultAllowed)
+        assertNotNull(parsed)
+        assertEquals("com.whatsapp", parsed!!.packageName)
+        assertEquals("Mom", parsed.sender)
+        assertEquals("Mom", parsed.title)
+        assertEquals("I'll come by 4", parsed.text)
+        assertFalse(parsed.isGroup)
+    }
+
+    @Test
+    fun rejectsNonAllowlistedPackageAndSelf() {
+        assertNull(NotificationFilter.filterAndParse(baseInput(packageName = "com.instagram.android"), defaultAllowed))
+        assertNull(NotificationFilter.filterAndParse(baseInput(packageName = "com.macbernardsoft.handled"), defaultAllowed + "com.macbernardsoft.handled"))
+    }
+
+    @Test
+    fun rejectsOngoingProgressMediaSilentAndGroupSummary() {
+        assertNull(NotificationFilter.filterAndParse(baseInput(isOngoing = true), defaultAllowed))
+        assertNull(NotificationFilter.filterAndParse(baseInput(isForegroundService = true), defaultAllowed))
+        assertNull(NotificationFilter.filterAndParse(baseInput(isNoClear = true), defaultAllowed))
+        assertNull(NotificationFilter.filterAndParse(baseInput(hasProgress = true), defaultAllowed))
+        assertNull(NotificationFilter.filterAndParse(baseInput(isMedia = true), defaultAllowed))
+        assertNull(NotificationFilter.filterAndParse(baseInput(isSilent = true), defaultAllowed))
+        assertNull(NotificationFilter.filterAndParse(baseInput(isGroupSummary = true), defaultAllowed))
+    }
+
+    @Test
+    fun rejectsEmptyText() {
+        assertNull(NotificationFilter.filterAndParse(baseInput(text = "   ", bigText = null), defaultAllowed))
+    }
+
+    @Test
+    fun prefersMessagingPersonAndDetectsGroupConversation() {
+        val parsed = NotificationFilter.filterAndParse(
+            baseInput(
+                title = "Family Chat: Mom",
+                conversationTitle = "Family Chat",
+                latestMessageSender = "Mom",
+                latestMessageText = "Dinner at 7 tomorrow",
+                isGroupConversation = true,
+            ),
+            defaultAllowed,
+        )
+        assertNotNull(parsed)
+        assertTrue(parsed!!.isGroup)
+        assertEquals("Family Chat", parsed.title)
+        assertEquals("Mom", parsed.sender)
+        assertEquals("Dinner at 7 tomorrow", parsed.text)
+    }
+
+    @Test
+    fun parsesColonGroupTitleFallback() {
+        val parsed = NotificationFilter.filterAndParse(
+            baseInput(
+                title = "Project Team: Ada",
+                text = "Send me the report on Monday",
+            ),
+            defaultAllowed,
+        )
+        assertNotNull(parsed)
+        assertTrue(parsed!!.isGroup)
+        assertEquals("Ada", parsed.sender)
+    }
+}

@@ -7,6 +7,7 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import com.macbernardsoft.handled.data.OnboardingPreferences
+import com.macbernardsoft.handled.ui.debug.DebugSignalsScreen
 import com.macbernardsoft.handled.ui.diagnostics.DiagnosticsScreen
 import com.macbernardsoft.handled.ui.main.MainScreen
 import com.macbernardsoft.handled.ui.onboarding.OnboardingScreen
@@ -54,6 +55,15 @@ fun MainNavigation() {
                     onRestartOnboarding = {
                         backStack.clear()
                         backStack.add(Onboarding)
+                    },
+                )
+            }
+            entry<DebugSignals> {
+                DebugSignalsScreen(
+                    onBack = {
+                        if (backStack.size > 1) {
+                            backStack.removeLastOrNull()
+                        }
                     },
                 )
             }

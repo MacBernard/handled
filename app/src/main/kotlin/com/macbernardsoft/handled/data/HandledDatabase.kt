@@ -8,18 +8,36 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 /**
  * Local encrypted Room database backed by SQLCipher.
- * Key generation and storage are wired in Step 04.
+ * Key is generated on first launch by [DatabaseKeyManager] and stored in app-private storage.
  */
 @Database(
-    entities = [AppMetaEntity::class],
-    version = 1,
+    entities = [
+        AppMetaEntity::class,
+        CapturedSignalEntity::class,
+        AllowedPackageEntity::class,
+    ],
+    version = 2,
     exportSchema = false,
 )
 abstract class HandledDatabase : RoomDatabase() {
     abstract fun appMetaDao(): AppMetaDao
+    abstract fun capturedSignalDao(): CapturedSignalDao
+    abstract fun allowedPackageDao(): AllowedPackageDao
 
     companion object {
         const val DATABASE_NAME = "handled.db"
+
+        @Volatile
+        private var instance: HandledDatabase? = null
+
+        fun getInstance(context: Context): HandledDatabase {
+            return instance ?: synchronized(this) {
+                instance ?: create(
+                    context = context.applicationContext,
+                    passphrase = DatabaseKeyManager(context.applicationContext).getOrCreatePassphrase(),
+                ).also { instance = it }
+            }
+        }
 
         fun create(context: Context, passphrase: ByteArray): HandledDatabase {
             System.loadLibrary("sqlcipher")
@@ -30,6 +48,7 @@ abstract class HandledDatabase : RoomDatabase() {
                 DATABASE_NAME,
             )
                 .openHelperFactory(factory)
+                .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
         }
     }

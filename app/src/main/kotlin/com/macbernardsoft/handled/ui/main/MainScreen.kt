@@ -1,24 +1,21 @@
 package com.macbernardsoft.handled.ui.main
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,13 +27,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -55,25 +47,17 @@ import com.macbernardsoft.handled.extract.PrecisionAnalytics
 import com.macbernardsoft.handled.schedule.DailyBriefingScheduler
 import com.macbernardsoft.handled.schedule.ScheduleCoordinator
 import com.macbernardsoft.handled.signals.HandledPermissionInspector
-import com.macbernardsoft.handled.ui.components.EchoFluidOrbBackdrop
 import com.macbernardsoft.handled.ui.components.EntryTimePickerDialog
-import com.macbernardsoft.handled.ui.components.GooeyBottomNavBar
-import com.macbernardsoft.handled.ui.components.GooeyNavTab
-import com.macbernardsoft.handled.ui.theme.CoddyRoundFontFamily
-import com.macbernardsoft.handled.ui.theme.EchoCoral
-import com.macbernardsoft.handled.ui.theme.EchoGlassBottomShade
-import com.macbernardsoft.handled.ui.theme.EchoGlassFill
-import com.macbernardsoft.handled.ui.theme.EchoGlassMidSheen
-import com.macbernardsoft.handled.ui.theme.EchoGlassRim
-import com.macbernardsoft.handled.ui.theme.EchoGlassTopSheen
-import com.macbernardsoft.handled.ui.theme.EchoInk
-import com.macbernardsoft.handled.ui.theme.EchoLime
-import com.macbernardsoft.handled.ui.theme.EchoLimeDim
-import com.macbernardsoft.handled.ui.theme.EchoPaper
+import com.macbernardsoft.handled.ui.components.HandledBottomNavBar
+import com.macbernardsoft.handled.ui.components.HandledChip
+import com.macbernardsoft.handled.ui.components.HandledNavTab
 import com.macbernardsoft.handled.ui.tabs.HistoryTab
 import com.macbernardsoft.handled.ui.tabs.HomeTab
 import com.macbernardsoft.handled.ui.tabs.ReviewTab
 import com.macbernardsoft.handled.ui.tabs.SettingsTab
+import com.macbernardsoft.handled.ui.theme.ConfidenceHighDot
+import com.macbernardsoft.handled.ui.theme.FlagshipError
+import com.macbernardsoft.handled.ui.theme.WordmarkTextStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -82,6 +66,8 @@ fun MainScreen(
     onItemClick: (NavKey) -> Unit,
     modifier: Modifier = Modifier,
     historyHeaderContent: @Composable (() -> Unit)? = null,
+    onOpenConflictSheet: (ScheduledEntryEntity) -> Unit = {},
+    onToggleLockScreenPlan: (Boolean) -> Unit = {},
     viewModel: MainScreenViewModel = viewModel { MainScreenViewModel(DefaultDataRepository()) },
 ) {
     val context = LocalContext.current
@@ -138,10 +124,10 @@ fun MainScreen(
             Box(
                 modifier = modifier
                     .fillMaxSize()
-                    .background(EchoInk),
+                    .background(MaterialTheme.colorScheme.background),
                 contentAlignment = Alignment.Center,
             ) {
-                CircularProgressIndicator(color = EchoLime)
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             }
         }
         is MainScreenUiState.Error -> {
@@ -149,112 +135,108 @@ fun MainScreen(
         }
         is MainScreenUiState.Success -> {
             val navTabs = listOf(
-                GooeyNavTab("Home"),
-                GooeyNavTab("Review", badgeCount = provisionalEntries.size),
-                GooeyNavTab("History"),
-                GooeyNavTab("Settings"),
+                HandledNavTab("Home"),
+                HandledNavTab("Review", badgeCount = provisionalEntries.size),
+                HandledNavTab("History"),
+                HandledNavTab("Settings"),
             )
 
-            Box(
-                modifier = modifier
-                    .fillMaxSize()
-                    .background(EchoInk),
-            ) {
-                // Ambient drifting fluid lime orb behind top chrome (echo)
-                EchoFluidOrbBackdrop(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(260.dp)
-                        .align(Alignment.TopEnd),
-                )
-
-                Scaffold(
-                    containerColor = Color.Transparent,
-                    topBar = {
-                        FloatingGlassTopBar(
-                            title = if (selectedTab == 0) "handled" else navTabs[selectedTab].label.lowercase(),
-                            isDegraded = snapshot.isDegraded,
-                            missingCount = snapshot.missingCount,
-                            onStatusClick = { onItemClick(Diagnostics) },
+            Scaffold(
+                modifier = modifier.fillMaxSize(),
+                containerColor = MaterialTheme.colorScheme.background,
+                topBar = {
+                    FlagshipTopBar(
+                        selectedTab = selectedTab,
+                        tabLabel = navTabs[selectedTab].label,
+                        isDegraded = snapshot.isDegraded,
+                        missingCount = snapshot.missingCount,
+                        enabledAppCount = enabledAppCount,
+                        onStatusClick = { onItemClick(Diagnostics) },
+                    )
+                },
+                bottomBar = {
+                    Box(modifier = Modifier.navigationBarsPadding()) {
+                        HandledBottomNavBar(
+                            tabs = navTabs,
+                            selectedIndex = selectedTab,
+                            onSelect = { selectedTab = it },
                         )
-                    },
-                    bottomBar = {
-                        Box(modifier = Modifier.navigationBarsPadding()) {
-                            GooeyBottomNavBar(
-                                tabs = navTabs,
-                                selectedIndex = selectedTab,
-                                onSelect = { selectedTab = it },
-                            )
-                        }
-                    },
-                ) { innerPadding ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding),
-                    ) {
-                        when (selectedTab) {
-                            0 -> HomeTab(
-                                confirmedEntries = confirmedEntries,
-                                provisionalCount = provisionalEntries.size,
-                                weeklyCaughtCount = weeklyCaughtCount,
-                                enabledAppCount = enabledAppCount,
-                                logByEntryId = logByEntryId,
-                                isDegraded = snapshot.isDegraded,
-                                missingPermissionsCount = snapshot.missingCount,
-                                onOpenDiagnostics = { onItemClick(Diagnostics) },
-                                onOpenReviewTab = { selectedTab = 1 },
-                                onMarkDone = { entry ->
-                                    scope.launch(Dispatchers.IO) { coordinator.markDone(entry.id) }
-                                },
-                                onChangeTime = { entry -> entryBeingRescheduled = entry },
-                                onDismiss = { entry ->
-                                    scope.launch(Dispatchers.IO) { coordinator.dismissAndVeto(entry.id) }
-                                },
-                            )
-                            1 -> ReviewTab(
-                                provisionalEntries = provisionalEntries,
-                                logByEntryId = logByEntryId,
-                                onConfirm = { entry ->
-                                    scope.launch(Dispatchers.IO) { coordinator.confirmEntry(entry.id) }
-                                },
-                                onChangeTime = { entry -> entryBeingRescheduled = entry },
-                                onDismissVeto = { entry ->
-                                    scope.launch(Dispatchers.IO) { coordinator.dismissAndVeto(entry.id) }
-                                },
-                            )
-                            2 -> HistoryTab(
-                                logs = extractionLogs,
-                                headerContent = historyHeaderContent,
-                            )
-                            else -> SettingsTab(
-                                settings = settings,
-                                allowedPackages = allowedPackages,
-                                onProvisionalThresholdChange = { settingsStore.setProvisionalThreshold(it) },
-                                onAutoConfirmThresholdChange = { settingsStore.setAutoConfirmThreshold(it) },
-                                onAskBeforeSchedulingChange = { settingsStore.setAskBeforeScheduling(it) },
-                                onUseOnDeviceModelChange = { settingsStore.setUseOnDeviceModel(it) },
-                                onTogglePackage = { pkg, enabled ->
-                                    scope.launch(Dispatchers.IO) {
-                                        db.allowedPackageDao().setEnabled(pkg, enabled)
-                                    }
-                                },
-                                onAddPackage = { pkg, label ->
-                                    scope.launch(Dispatchers.IO) {
-                                        db.allowedPackageDao().upsert(
-                                            AllowedPackageEntity(
-                                                packageName = pkg,
-                                                label = label,
-                                                enabled = true,
-                                            ),
-                                        )
-                                    }
-                                },
-                                onOpenDiagnostics = { onItemClick(Diagnostics) },
-                                onOpenDebugSignals = { onItemClick(DebugSignals) },
-                                onTriggerBriefingNow = { DailyBriefingScheduler.triggerNow(context) },
-                            )
-                        }
+                    }
+                },
+            ) { innerPadding ->
+                Crossfade(
+                    targetState = selectedTab,
+                    animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                    label = "tab_crossfade",
+                ) { tab ->
+                    when (tab) {
+                        0 -> HomeTab(
+                            confirmedEntries = confirmedEntries,
+                            provisionalCount = provisionalEntries.size,
+                            weeklyCaughtCount = weeklyCaughtCount,
+                            logByEntryId = logByEntryId,
+                            isDegraded = snapshot.isDegraded,
+                            missingPermissionsCount = snapshot.missingCount,
+                            onOpenDiagnostics = { onItemClick(Diagnostics) },
+                            onOpenReviewTab = { selectedTab = 1 },
+                            onMarkDone = { entry ->
+                                scope.launch(Dispatchers.IO) { coordinator.markDone(entry.id) }
+                            },
+                            onChangeTime = { entry -> entryBeingRescheduled = entry },
+                            onCantMakeIt = { entry -> onOpenConflictSheet(entry) },
+                            onDismiss = { entry ->
+                                scope.launch(Dispatchers.IO) { coordinator.dismissAndVeto(entry.id) }
+                            },
+                        )
+                        1 -> ReviewTab(
+                            provisionalEntries = provisionalEntries,
+                            logByEntryId = logByEntryId,
+                            onConfirm = { entry ->
+                                scope.launch(Dispatchers.IO) { coordinator.confirmEntry(entry.id) }
+                            },
+                            onChangeTime = { entry -> entryBeingRescheduled = entry },
+                            onDismissVeto = { entry ->
+                                scope.launch(Dispatchers.IO) { coordinator.dismissAndVeto(entry.id) }
+                            },
+                        )
+                        2 -> HistoryTab(
+                            logs = extractionLogs,
+                            headerContent = historyHeaderContent,
+                        )
+                        else -> SettingsTab(
+                            settings = settings,
+                            allowedPackages = allowedPackages,
+                            onProvisionalThresholdChange = { settingsStore.setProvisionalThreshold(it) },
+                            onAutoConfirmThresholdChange = { settingsStore.setAutoConfirmThreshold(it) },
+                            onAskBeforeSchedulingChange = { settingsStore.setAskBeforeScheduling(it) },
+                            onLockScreenTodayChange = { enabled ->
+                                settingsStore.setShowLockScreenToday(enabled)
+                                onToggleLockScreenPlan(enabled)
+                            },
+                            onUseOnDeviceModelChange = { settingsStore.setUseOnDeviceModel(it) },
+                            onTogglePackage = { pkg, enabled ->
+                                scope.launch(Dispatchers.IO) {
+                                    db.allowedPackageDao().setEnabled(pkg, enabled)
+                                }
+                            },
+                            onAddPackage = { pkg, label ->
+                                scope.launch(Dispatchers.IO) {
+                                    db.allowedPackageDao().upsert(
+                                        AllowedPackageEntity(
+                                            packageName = pkg,
+                                            label = label,
+                                            enabled = true,
+                                        ),
+                                    )
+                                }
+                            },
+                            onOpenDiagnostics = { onItemClick(Diagnostics) },
+                            onOpenDebugSignals = { onItemClick(DebugSignals) },
+                            onTriggerBriefingNow = { DailyBriefingScheduler.triggerNow(context) },
+                        )
                     }
                 }
             }
@@ -277,67 +259,57 @@ fun MainScreen(
 }
 
 @Composable
-private fun FloatingGlassTopBar(
-    title: String,
+private fun FlagshipTopBar(
+    selectedTab: Int,
+    tabLabel: String,
     isDegraded: Boolean,
     missingCount: Int,
+    enabledAppCount: Int,
     onStatusClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(999.dp)
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(EchoGlassFill)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(EchoGlassTopSheen, EchoGlassMidSheen, EchoGlassBottomShade),
-                    ),
-                )
-                .border(1.dp, EchoGlassRim, shape)
-                .padding(horizontal = 18.dp, vertical = 11.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = title,
-                fontFamily = CoddyRoundFontFamily,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = 20.sp,
-                letterSpacing = 0.4.sp,
-                color = EchoLime,
-            )
-
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = if (isDegraded) EchoCoral.copy(alpha = 0.18f) else EchoLimeDim,
-                border = BorderStroke(
-                    1.dp,
-                    if (isDegraded) EchoCoral.copy(alpha = 0.55f) else EchoLime.copy(alpha = 0.35f),
-                ),
-                modifier = Modifier.clickable(onClick = onStatusClick),
-            ) {
+            if (selectedTab == 0) {
                 Text(
-                    text = if (isDegraded) "degraded ($missingCount)" else "offline · ready",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (isDegraded) EchoCoral else EchoPaper,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    text = "handled",
+                    style = WordmarkTextStyle,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
+            } else {
+                Text(
+                    text = tabLabel,
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HandledChip(
+                    text = if (isDegraded) "degraded ($missingCount)" else "offline ready",
+                    dotColor = if (isDegraded) FlagshipError else ConfidenceHighDot,
+                    onClick = onStatusClick,
+                )
+                if (selectedTab == 0) {
+                    HandledChip(
+                        text = "watching $enabledAppCount apps",
+                        dotColor = ConfidenceHighDot,
+                    )
+                }
             }
         }
     }
 }
 
-/**
- * Lightweight preview/test overload retained for instrumented test compatibility.
- */
 @Composable
 internal fun MainScreen(data: List<String>, modifier: Modifier = Modifier) {
     Column(modifier = modifier.padding(16.dp)) {

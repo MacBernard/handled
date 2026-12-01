@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -26,16 +25,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.macbernardsoft.handled.data.AllowedPackageEntity
 import com.macbernardsoft.handled.data.HandledSettings
-import com.macbernardsoft.handled.ui.components.EchoLimePillButton
-import com.macbernardsoft.handled.ui.components.LiquidGlassCard
-import com.macbernardsoft.handled.ui.theme.EchoLime
-import com.macbernardsoft.handled.ui.theme.EchoLine
-import com.macbernardsoft.handled.ui.theme.EchoMuted
-import com.macbernardsoft.handled.ui.theme.EchoPaper
+import com.macbernardsoft.handled.ui.components.HandledCard
+import com.macbernardsoft.handled.ui.components.HandledPrimaryButton
+import com.macbernardsoft.handled.ui.components.HandledSecondaryButton
 import java.util.Locale
 
 @Composable
@@ -45,6 +40,7 @@ fun SettingsTab(
     onProvisionalThresholdChange: (Float) -> Unit,
     onAutoConfirmThresholdChange: (Float) -> Unit,
     onAskBeforeSchedulingChange: (Boolean) -> Unit,
+    onLockScreenTodayChange: (Boolean) -> Unit,
     onUseOnDeviceModelChange: (Boolean) -> Unit,
     onTogglePackage: (String, Boolean) -> Unit,
     onAddPackage: (String, String) -> Unit,
@@ -62,35 +58,31 @@ fun SettingsTab(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "thresholds_card") {
-            LiquidGlassCard(accentGlow = true) {
+            HandledCard {
                 Text(
                     text = "Autonomy confidence tiers",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = EchoPaper,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = String.format(
                         Locale.US,
-                        "Ignore < %.2f  ·  Ask %.2f–%.2f  ·  Auto ≥ %.2f",
+                        "Ignore < %.2f · Ask %.2f–%.2f · Auto ≥ %.2f",
                         settings.provisionalThreshold,
                         settings.provisionalThreshold,
                         (settings.autoConfirmThreshold - 0.01f).coerceAtLeast(settings.provisionalThreshold),
                         settings.autoConfirmThreshold,
                     ),
                     style = MaterialTheme.typography.labelMedium,
-                    color = EchoLime,
+                    color = MaterialTheme.colorScheme.primary,
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = String.format(
-                        Locale.US,
-                        "Provisional threshold: %.2f (default 0.40)",
-                        settings.provisionalThreshold,
-                    ),
+                    text = String.format(Locale.US, "Provisional threshold: %.2f", settings.provisionalThreshold),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = EchoPaper,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 Slider(
                     value = settings.provisionalThreshold,
@@ -98,19 +90,15 @@ fun SettingsTab(
                     valueRange = 0.15f..0.75f,
                     steps = 11,
                     colors = SliderDefaults.colors(
-                        thumbColor = EchoLime,
-                        activeTrackColor = EchoLime,
+                        thumbColor = MaterialTheme.colorScheme.primary,
+                        activeTrackColor = MaterialTheme.colorScheme.primary,
                     ),
                 )
 
                 Text(
-                    text = String.format(
-                        Locale.US,
-                        "Auto-confirm threshold: %.2f (default 0.80)",
-                        settings.autoConfirmThreshold,
-                    ),
+                    text = String.format(Locale.US, "Auto-confirm threshold: %.2f", settings.autoConfirmThreshold),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = EchoPaper,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 Slider(
                     value = settings.autoConfirmThreshold,
@@ -118,126 +106,84 @@ fun SettingsTab(
                     valueRange = 0.50f..0.95f,
                     steps = 8,
                     colors = SliderDefaults.colors(
-                        thumbColor = EchoLime,
-                        activeTrackColor = EchoLime,
+                        thumbColor = MaterialTheme.colorScheme.primary,
+                        activeTrackColor = MaterialTheme.colorScheme.primary,
                     ),
                 )
             }
         }
 
         item(key = "modes_card") {
-            LiquidGlassCard {
+            HandledCard {
                 Text(
-                    text = "Scheduling & engine",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = EchoPaper,
+                    text = "Scheduling & lock screen",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 Spacer(modifier = Modifier.height(12.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text(
-                            text = "Ask before scheduling",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium,
-                            color = EchoPaper,
-                        )
-                        Text(
-                            text = if (settings.askBeforeScheduling) {
-                                "On (default): ambiguous items send a one-tap Yes/Change/Dismiss prompt."
-                            } else {
-                                "Silent mode: all items above the provisional threshold schedule silently."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = EchoMuted,
-                        )
-                    }
-                    Switch(
-                        checked = settings.askBeforeScheduling,
-                        onCheckedChange = onAskBeforeSchedulingChange,
-                    )
-                }
+                SettingsToggleRow(
+                    title = "Ask before scheduling",
+                    subtitle = if (settings.askBeforeScheduling) {
+                        "On (default): ambiguous items send a one-tap Yes/Change/Dismiss prompt."
+                    } else {
+                        "Silent mode: items above the provisional threshold schedule silently."
+                    },
+                    checked = settings.askBeforeScheduling,
+                    onCheckedChange = onAskBeforeSchedulingChange,
+                )
 
                 Spacer(modifier = Modifier.height(10.dp))
-                HorizontalDivider(color = EchoLine)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Spacer(modifier = Modifier.height(10.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text(
-                            text = "On-device Gemma extractor (Phase 2 stub)",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = EchoPaper,
-                        )
-                        Text(
-                            text = "Feature flag for MediaPipe LLM Inference; falls back to RuleBasedExtractor until model is installed.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = EchoMuted,
-                        )
-                    }
-                    Switch(
-                        checked = settings.useOnDeviceModel,
-                        onCheckedChange = onUseOnDeviceModelChange,
-                    )
-                }
+                SettingsToggleRow(
+                    title = "Today's plan on lock screen",
+                    subtitle = "Persistent, silent notification listing remaining activities today (title, time, and location only).",
+                    checked = settings.showLockScreenToday,
+                    onCheckedChange = onLockScreenTodayChange,
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(modifier = Modifier.height(10.dp))
+
+                SettingsToggleRow(
+                    title = "On-device Gemma extractor (Phase 2 stub)",
+                    subtitle = "Feature flag for MediaPipe LLM Inference; safely falls back to RuleBasedExtractor.",
+                    checked = settings.useOnDeviceModel,
+                    onCheckedChange = onUseOnDeviceModelChange,
+                )
             }
         }
 
         item(key = "allowlist_header") {
             Text(
-                text = "NOTIFICATION ALLOWLIST",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = EchoLime,
+                text = "Notification allowlist",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
             )
         }
 
         items(allowedPackages, key = { it.packageName }) { pkg ->
-            LiquidGlassCard(contentPadding = 12.dp) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text(
-                            text = if (pkg.isDefaultSms) "${pkg.label} (Default SMS)" else pkg.label,
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium,
-                            color = EchoPaper,
-                        )
-                        Text(
-                            text = pkg.packageName,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = EchoMuted,
-                        )
-                    }
-                    Switch(
-                        checked = pkg.enabled,
-                        onCheckedChange = { enabled -> onTogglePackage(pkg.packageName, enabled) },
-                    )
-                }
+            HandledCard(contentPadding = 14.dp) {
+                SettingsToggleRow(
+                    title = if (pkg.isDefaultSms) "${pkg.label} (Default SMS)" else pkg.label,
+                    subtitle = pkg.packageName,
+                    checked = pkg.enabled,
+                    onCheckedChange = { enabled -> onTogglePackage(pkg.packageName, enabled) },
+                )
             }
         }
 
         item(key = "add_package_card") {
-            LiquidGlassCard {
+            HandledCard {
                 Text(
                     text = "Add custom app package",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = EchoPaper,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 OutlinedTextField(
                     value = newPackageInput,
                     onValueChange = { newPackageInput = it },
@@ -253,8 +199,8 @@ fun SettingsTab(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(modifier = Modifier.height(10.dp))
-                EchoLimePillButton(
+                Spacer(modifier = Modifier.height(12.dp))
+                HandledPrimaryButton(
                     text = "Add to allowlist",
                     enabled = newPackageInput.trim().contains('.'),
                     onClick = {
@@ -272,35 +218,62 @@ fun SettingsTab(
         }
 
         item(key = "tools_card") {
-            LiquidGlassCard {
+            HandledCard {
                 Text(
                     text = "Diagnostics & utilities",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = EchoPaper,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-                OutlinedButton(
+                HandledSecondaryButton(
+                    text = "Send 7 AM morning briefing now",
                     onClick = onTriggerBriefingNow,
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Send 7 AM morning briefing now (preview)", color = EchoLime)
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                OutlinedButton(
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                HandledSecondaryButton(
+                    text = "Permission Diagnostics",
                     onClick = onOpenDiagnostics,
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Permission Diagnostics", color = EchoPaper)
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                OutlinedButton(
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                HandledSecondaryButton(
+                    text = "Debug: Last 50 Captured Signals",
                     onClick = onOpenDebugSignals,
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Debug: Last 50 Captured Signals", color = EchoPaper)
-                }
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun SettingsToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+        )
     }
 }

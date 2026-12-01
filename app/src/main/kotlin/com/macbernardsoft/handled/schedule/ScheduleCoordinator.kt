@@ -5,10 +5,14 @@ import com.macbernardsoft.handled.data.CapturedSignalEntity
 import com.macbernardsoft.handled.data.ExtractionLogEntity
 import com.macbernardsoft.handled.data.HandledDatabase
 import com.macbernardsoft.handled.data.ScheduledEntryEntity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
- * Coordinates persistence, veto logging, notifications, and AlarmManager exact alarms
- * for all scheduled entry lifecycle transitions.
+ * Coordinates persistence, conflict detection & logging (F1), Glance widget & lock-screen
+ * surface broadcasts (F2 & F3), and AlarmManager exact alarms.
  */
 class ScheduleCoordinator(
     context: Context,
@@ -22,12 +26,150 @@ class ScheduleCoordinator(
         when (entry.status) {
             ScheduledEntryEntity.STATUS_CONFIRMED -> {
                 scheduler.scheduleForConfirmedEntry(entry)
+                // Prompt F1: high-confidence commitments (0.80+) automatically check for >=30m overlap.
+                if (entry.confidence >= ConflictCounselor.AUTO_SHEET_CONFIDENCE_THRESHOLD) {
+                    CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                        checkAndNotifyConflictIfNeeded(entry)
+                    }
+                }
             }
             ScheduledEntryEntity.STATUS_PROVISIONAL -> {
+                // Below 0.80 gets the existing confirmation card first.
                 notifier.showProvisionalQuestion(entry)
             }
         }
-        NextEntryWidgetProvider.requestRefresh(appContext)
+        refreshAllSurfaces()
+    }
+
+    private suspend fun checkAndNotifyConflictIfNeeded(entry: ScheduledEntryEntity) {
+        val windowStart = entry.scheduledFor - (12L * 60L * 60L * 1000L)
+        val windowEnd = entry.scheduledFor + (5L * 24L * 60L * 60L * 1000L)
+        val busy = DeviceCalendarReader.readBusyIntervals(appContext, database, windowStart, windowEnd)
+        val advice = ConflictCounselor.advise(
+            entryTitle = entry.title,
+            person = entry.person,
+            scheduledForMillis = entry.scheduledFor,
+            durationMinutes = entry.durationMinutes,
+            busyIntervals = busy,
+            userSignaledCantMakeIt = false,
+            hasContactInfo = entry.sourceSignalId != null,
+            excludeEntryId = entry.id,
+        )
+        if (ConflictCounselor.shouldAutoOpenConflictSheet(entry.confidence, advice.maxOverlapMinutes)) {
+            database.scheduledEntryDao().insert(
+                entry.copy(
+                    hasConflict = true,
+                    conflictSummary = advice.reasoningOneSentence,
+                    updatedAt = System.currentTimeMillis(),
+                ),
+            )
+            notifier.showConflictNotification(entry, advice.reasoningOneSentence)
+        }
+    }
+
+    suspend fun evaluateConflictAdvice(
+        entry: ScheduledEntryEntity,
+        userSignaledCantMakeIt: Boolean,
+    ): ConflictAdvice {
+        val now = System.currentTimeMillis()
+        val windowStart = minOf(now, entry.scheduledFor) - (4L * 60L * 60L * 1000L)
+        val windowEnd = maxOf(now, entry.scheduledFor) + (5L * 24L * 60L * 60L * 1000L)
+        val busy = DeviceCalendarReader.readBusyIntervals(appContext, database, windowStart, windowEnd)
+        return ConflictCounselor.advise(
+            entryTitle = entry.title,
+            person = entry.person,
+            scheduledForMillis = entry.scheduledFor,
+            durationMinutes = entry.durationMinutes,
+            busyIntervals = busy,
+            userSignaledCantMakeIt = userSignaledCantMakeIt,
+            hasContactInfo = entry.sourceSignalId != null || entry.person.isNotBlank(),
+            nowMillis = now,
+            excludeEntryId = entry.id,
+        )
+    }
+
+    suspend fun resolveConflictChoice(
+        entry: ScheduledEntryEntity,
+        chosenOption: ConflictOption,
+        aiRecommendation: ConflictOption,
+        newStartMillis: Long? = null,
+    ) {
+        val now = System.currentTimeMillis()
+        notifier.cancelConflictNotification(entry.id)
+
+        when (chosenOption) {
+            ConflictOption.KEEP_AS_IS -> {
+                database.scheduledEntryDao().insert(
+                    entry.copy(
+                        status = ScheduledEntryEntity.STATUS_CONFIRMED,
+                        reminderState = ScheduledEntryEntity.REMINDER_PENDING,
+                        hasConflict = false,
+                        conflictSummary = null,
+                        updatedAt = now,
+                    ),
+                )
+                scheduler.scheduleForConfirmedEntry(entry)
+            }
+            ConflictOption.RESCHEDULE -> {
+                val target = newStartMillis ?: entry.scheduledFor
+                database.scheduledEntryDao().reschedule(
+                    id = entry.id,
+                    scheduledFor = target,
+                    status = ScheduledEntryEntity.STATUS_CONFIRMED,
+                    reminderState = ScheduledEntryEntity.REMINDER_PENDING,
+                    updatedAt = now,
+                )
+                notifier.cancelProvisionalNotification(entry.id)
+                notifier.cancelReminderNotification(entry.id)
+                scheduler.scheduleForConfirmedEntry(
+                    entry.copy(
+                        scheduledFor = target,
+                        status = ScheduledEntryEntity.STATUS_CONFIRMED,
+                        reminderState = ScheduledEntryEntity.REMINDER_PENDING,
+                    ),
+                )
+            }
+            ConflictOption.CANCEL -> {
+                scheduler.cancelAllForEntry(entry.id)
+                notifier.cancelProvisionalNotification(entry.id)
+                notifier.cancelReminderNotification(entry.id)
+                database.scheduledEntryDao().deleteById(entry.id)
+            }
+            ConflictOption.SNOOZE_IGNORE -> {
+                // Keep entry visible greyed out; cancel reminders so it drops silently at start time if untouched.
+                scheduler.cancelAllForEntry(entry.id)
+                notifier.cancelReminderNotification(entry.id)
+                database.scheduledEntryDao().updateReminderState(
+                    id = entry.id,
+                    reminderState = ScheduledEntryEntity.REMINDER_SNOOZED_IGNORED,
+                    updatedAt = now,
+                )
+            }
+        }
+
+        // Log conflict resolution choice to extraction_log for the precision loop.
+        database.extractionLogDao().insert(
+            ExtractionLogEntity(
+                signalId = entry.sourceSignalId,
+                packageName = "conflict.counselor",
+                sender = entry.person,
+                inputText = entry.title,
+                engineName = "conflict_counselor_v1",
+                candidatePerson = entry.person,
+                candidateAction = entry.title,
+                candidateDateTime = newStartMillis ?: entry.scheduledFor,
+                confidence = entry.confidence,
+                tier = "CONFLICT",
+                outcome = ExtractionLogEntity.OUTCOME_CONFLICT_CHOICE,
+                reasoning = "User chose ${chosenOption.name} (AI recommended ${aiRecommendation.name}).",
+                scheduledEntryId = entry.id,
+                chosenOption = chosenOption.name,
+                aiRecommendation = aiRecommendation.name,
+                createdAt = now,
+            ),
+        )
+
+        refreshAllSurfaces()
     }
 
     suspend fun confirmEntry(entryId: Long) {
@@ -38,7 +180,7 @@ class ScheduleCoordinator(
         database.extractionLogDao().updateOutcomeForEntry(entryId, ExtractionLogEntity.OUTCOME_CONFIRMED)
         notifier.cancelProvisionalNotification(entryId)
         scheduler.scheduleForConfirmedEntry(entry.copy(status = ScheduledEntryEntity.STATUS_CONFIRMED))
-        NextEntryWidgetProvider.requestRefresh(appContext)
+        refreshAllSurfaces()
     }
 
     suspend fun rescheduleAndConfirm(entryId: Long, newScheduledForMillis: Long) {
@@ -55,6 +197,7 @@ class ScheduleCoordinator(
         database.extractionLogDao().updateOutcomeForEntry(entryId, ExtractionLogEntity.OUTCOME_CONFIRMED)
         notifier.cancelProvisionalNotification(entryId)
         notifier.cancelReminderNotification(entryId)
+        notifier.cancelConflictNotification(entryId)
         scheduler.scheduleForConfirmedEntry(
             entry.copy(
                 scheduledFor = newScheduledForMillis,
@@ -62,16 +205,17 @@ class ScheduleCoordinator(
                 reminderState = ScheduledEntryEntity.REMINDER_PENDING,
             ),
         )
-        NextEntryWidgetProvider.requestRefresh(appContext)
+        refreshAllSurfaces()
     }
 
     suspend fun dismissAndVeto(entryId: Long) {
         scheduler.cancelAllForEntry(entryId)
         notifier.cancelProvisionalNotification(entryId)
         notifier.cancelReminderNotification(entryId)
+        notifier.cancelConflictNotification(entryId)
         database.extractionLogDao().updateOutcomeForEntry(entryId, ExtractionLogEntity.OUTCOME_VETOED)
         database.scheduledEntryDao().deleteById(entryId)
-        NextEntryWidgetProvider.requestRefresh(appContext)
+        refreshAllSurfaces()
     }
 
     suspend fun acknowledgeReminder(entryId: Long) {
@@ -90,6 +234,7 @@ class ScheduleCoordinator(
         scheduler.cancelAllForEntry(entryId)
         notifier.cancelProvisionalNotification(entryId)
         notifier.cancelReminderNotification(entryId)
+        notifier.cancelConflictNotification(entryId)
         database.scheduledEntryDao().updateStatus(entryId, ScheduledEntryEntity.STATUS_DONE, now)
         database.scheduledEntryDao().updateReminderState(
             id = entryId,
@@ -97,7 +242,7 @@ class ScheduleCoordinator(
             updatedAt = now,
         )
         database.extractionLogDao().updateOutcomeForEntry(entryId, ExtractionLogEntity.OUTCOME_COMPLETED)
-        NextEntryWidgetProvider.requestRefresh(appContext)
+        refreshAllSurfaces()
     }
 
     suspend fun snoozeReminder(entryId: Long) {
@@ -116,15 +261,18 @@ class ScheduleCoordinator(
         stage: ReminderStage,
         escalationCount: Int,
     ) {
+        val now = System.currentTimeMillis()
+        database.scheduledEntryDao().dropExpiredSnoozedIgnored(now)
+
         val entry = database.scheduledEntryDao().getById(entryId) ?: return
         if (entry.status != ScheduledEntryEntity.STATUS_CONFIRMED) return
         if (entry.reminderState == ScheduledEntryEntity.REMINDER_ACKNOWLEDGED ||
-            entry.reminderState == ScheduledEntryEntity.REMINDER_CANCELLED
+            entry.reminderState == ScheduledEntryEntity.REMINDER_CANCELLED ||
+            entry.reminderState == ScheduledEntryEntity.REMINDER_SNOOZED_IGNORED
         ) {
             return
         }
 
-        val now = System.currentTimeMillis()
         when (stage) {
             ReminderStage.HEADS_UP -> {
                 database.scheduledEntryDao().updateReminderState(
@@ -199,17 +347,26 @@ class ScheduleCoordinator(
         )
 
         scheduler.scheduleForConfirmedEntry(saved)
-        NextEntryWidgetProvider.requestRefresh(appContext)
+        refreshAllSurfaces()
         return saved
     }
 
     suspend fun rescheduleAllFutureConfirmed() {
         val now = System.currentTimeMillis()
+        database.scheduledEntryDao().dropExpiredSnoozedIgnored(now)
         val futureEntries = database.scheduledEntryDao().getFutureConfirmed(now)
         futureEntries.forEach { entry ->
-            if (entry.reminderState != ScheduledEntryEntity.REMINDER_ACKNOWLEDGED) {
+            if (entry.reminderState != ScheduledEntryEntity.REMINDER_ACKNOWLEDGED &&
+                entry.reminderState != ScheduledEntryEntity.REMINDER_SNOOZED_IGNORED
+            ) {
                 scheduler.scheduleForConfirmedEntry(entry, nowMillis = now)
             }
         }
+        refreshAllSurfaces()
+    }
+
+    private fun refreshAllSurfaces() {
+        NextEntryWidgetProvider.requestRefresh(appContext)
+        SurfaceRefreshReceiver.sendBroadcast(appContext)
     }
 }

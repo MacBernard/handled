@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 108 108">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#162035" />
+      <stop offset="55%" stop-color="#141C2F" />
+      <stop offset="100%" stop-color="#12192B" />
+    </linearGradient>
+    <radialGradient id="sheenGrad" cx="18%" cy="18%" r="65%">
+      <stop offset="0%" stop-color="#444854" stop-opacity="0.34" />
+      <stop offset="55%" stop-color="#444854" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#141C2F" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect width="108" height="108" rx="24" fill="url(#bgGrad)" />
+  <path d="M0,0 L74,0 C60,36 36,60 0,72 Z" fill="url(#sheenGrad)" />
+  <path d="M34.5,53.5 A22.5,22.5 0 0,1 65.8,34.4" fill="none" stroke="#F5EFD7" stroke-width="4.4" />
+  <path d="M75.5,41.8 A22.5,22.5 0 1,1 45.2,74.8" fill="none" stroke="#F5EFD7" stroke-width="4.4" />
+  <path d="M24.6,51.2 C23.7,50.3 24.4,48.8 25.8,48.8 C27.2,48.8 28.8,49.8 30.2,51.1 L42.4,62.3 L74.2,30.2 C75.7,28.7 77.7,28.5 79.0,29.3 C80.2,30.1 80.1,31.6 78.8,33.2 L44.3,73.2 C43.2,74.5 41.3,74.6 40.1,73.3 Z" fill="#F5EFD7" />
+  <circle cx="57" cy="30.8" r="3.0" fill="#18D185" />
+</svg>

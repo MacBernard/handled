@@ -27,7 +27,9 @@ class BootRescheduleReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 DailyBriefingScheduler.scheduleDailyBriefing(appContext)
+                SurfaceRefreshScheduler.scheduleAll(appContext)
                 ScheduleCoordinator(appContext).rescheduleAllFutureConfirmed()
+                LockScreenTodayNotifier.refresh(appContext)
                 NextEntryWidgetProvider.requestRefresh(appContext)
             } finally {
                 pendingResult.finish()

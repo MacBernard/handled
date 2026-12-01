@@ -94,4 +94,8 @@ dependencies {
   // Background work
   implementation(libs.androidx.work.runtime.ktx)
   androidTestImplementation(libs.androidx.work.testing)
+
+  // Glance home-screen & lock-screen widgets (Prompt F2 & F3)
+  implementation(libs.androidx.glance.appwidget)
+  implementation(libs.androidx.glance.material3)
 }

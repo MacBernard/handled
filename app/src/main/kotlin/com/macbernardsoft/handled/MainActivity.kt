@@ -16,6 +16,8 @@ import com.macbernardsoft.handled.ui.theme.HandledTheme
 
 class MainActivity : ComponentActivity() {
     private var pendingEditEntryId by mutableStateOf<Long?>(null)
+    private var pendingConflictEntryId by mutableStateOf<Long?>(null)
+    private var pendingDetailEntryId by mutableStateOf<Long?>(null)
     private var openQuickCapture by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -32,6 +34,10 @@ class MainActivity : ComponentActivity() {
                     MainNavigation(
                         pendingEditEntryId = pendingEditEntryId,
                         onClearPendingEdit = { pendingEditEntryId = null },
+                        pendingConflictEntryId = pendingConflictEntryId,
+                        onClearPendingConflict = { pendingConflictEntryId = null },
+                        pendingDetailEntryId = pendingDetailEntryId,
+                        onClearPendingDetail = { pendingDetailEntryId = null },
                         openQuickCapture = openQuickCapture,
                         onClearQuickCapture = { openQuickCapture = false },
                     )
@@ -49,9 +55,14 @@ class MainActivity : ComponentActivity() {
     private fun consumeLaunchIntent(intent: Intent?) {
         if (intent == null) return
         val editId = intent.getLongExtra(EXTRA_EDIT_ENTRY_ID, -1L)
-        if (editId > 0L) {
-            pendingEditEntryId = editId
-        }
+        if (editId > 0L) pendingEditEntryId = editId
+
+        val conflictId = intent.getLongExtra(EXTRA_CONFLICT_ENTRY_ID, -1L)
+        if (conflictId > 0L) pendingConflictEntryId = conflictId
+
+        val detailId = intent.getLongExtra(EXTRA_DETAIL_ENTRY_ID, -1L)
+        if (detailId > 0L) pendingDetailEntryId = detailId
+
         if (intent.getBooleanExtra(EXTRA_OPEN_QUICK_CAPTURE, false)) {
             openQuickCapture = true
         }
@@ -59,6 +70,8 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_EDIT_ENTRY_ID = "com.macbernardsoft.handled.EXTRA_EDIT_ENTRY_ID"
+        const val EXTRA_CONFLICT_ENTRY_ID = "com.macbernardsoft.handled.EXTRA_CONFLICT_ENTRY_ID"
+        const val EXTRA_DETAIL_ENTRY_ID = "com.macbernardsoft.handled.EXTRA_DETAIL_ENTRY_ID"
         const val EXTRA_OPEN_QUICK_CAPTURE = "com.macbernardsoft.handled.EXTRA_OPEN_QUICK_CAPTURE"
     }
 }

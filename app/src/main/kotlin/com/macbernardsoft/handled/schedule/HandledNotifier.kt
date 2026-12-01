@@ -53,6 +53,7 @@ class HandledNotifier(private val context: Context) {
         val timeText = formatHumanTime(entry.scheduledFor)
         val ackIntent = buildActionBroadcast(entry.id, ScheduleActionReceiver.ACTION_ACKNOWLEDGE, 3)
         val snoozeIntent = buildActionBroadcast(entry.id, ScheduleActionReceiver.ACTION_SNOOZE, 4)
+        val cantMakeItIntent = buildConflictActivityIntent(entry.id)
 
         val notification = NotificationCompat.Builder(context, HandledNotificationChannels.CHANNEL_HEADS_UP)
             .setSmallIcon(R.mipmap.ic_launcher)
@@ -61,6 +62,7 @@ class HandledNotifier(private val context: Context) {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .addAction(0, "Got it", ackIntent)
+            .addAction(0, "Can't make it", cantMakeItIntent)
             .addAction(0, "Snooze 10m", snoozeIntent)
             .build()
 
@@ -75,6 +77,7 @@ class HandledNotifier(private val context: Context) {
         val prefix = if (escalationCount > 1) "Reminder #$escalationCount" else "Starting soon"
         val ackIntent = buildActionBroadcast(entry.id, ScheduleActionReceiver.ACTION_ACKNOWLEDGE, 5)
         val snoozeIntent = buildActionBroadcast(entry.id, ScheduleActionReceiver.ACTION_SNOOZE, 6)
+        val cantMakeItIntent = buildConflictActivityIntent(entry.id)
 
         val notification = NotificationCompat.Builder(context, HandledNotificationChannels.CHANNEL_FULL_ALARM)
             .setSmallIcon(R.mipmap.ic_launcher)
@@ -86,10 +89,34 @@ class HandledNotifier(private val context: Context) {
             .setOngoing(false)
             .setOnlyAlertOnce(false)
             .addAction(0, "Acknowledge", ackIntent)
+            .addAction(0, "Can't make it", cantMakeItIntent)
             .addAction(0, "Snooze 10m", snoozeIntent)
             .build()
 
         NotificationManagerCompat.from(context).notify(reminderNotificationId(entry.id), notification)
+    }
+
+    fun showConflictNotification(entry: ScheduledEntryEntity, summary: String) {
+        if (!canPostNotifications()) return
+        HandledNotificationChannels.ensureCreated(context)
+
+        val conflictIntent = buildConflictActivityIntent(entry.id)
+        val notification = NotificationCompat.Builder(context, HandledNotificationChannels.CHANNEL_CONFLICT)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("Schedule conflict: ${entry.title}")
+            .setContentText(summary)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(summary))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(conflictIntent)
+            .addAction(0, "Resolve conflict", conflictIntent)
+            .build()
+
+        NotificationManagerCompat.from(context).notify(conflictNotificationId(entry.id), notification)
+    }
+
+    fun cancelConflictNotification(entryId: Long) {
+        NotificationManagerCompat.from(context).cancel(conflictNotificationId(entryId))
     }
 
     fun cancelProvisionalNotification(entryId: Long) {
@@ -137,9 +164,24 @@ class HandledNotifier(private val context: Context) {
         )
     }
 
+    private fun buildConflictActivityIntent(entryId: Long): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(MainActivity.EXTRA_CONFLICT_ENTRY_ID, entryId)
+        }
+        val requestCode = ((entryId.toInt() and 0x0FFF) shl 4) + 11
+        return PendingIntent.getActivity(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
     companion object {
         fun provisionalNotificationId(entryId: Long): Int = 10_000 + (entryId.toInt() and 0x3FFF)
         fun reminderNotificationId(entryId: Long): Int = 30_000 + (entryId.toInt() and 0x3FFF)
+        fun conflictNotificationId(entryId: Long): Int = 50_000 + (entryId.toInt() and 0x3FFF)
 
         fun formatHumanTime(epochMillis: Long, zoneId: ZoneId = ZoneId.systemDefault()): String {
             val zdt = Instant.ofEpochMilli(epochMillis).atZone(zoneId)

@@ -27,6 +27,8 @@ data class ExtractionLogEntity(
     @ColumnInfo(name = "outcome") val outcome: String,
     @ColumnInfo(name = "reasoning") val reasoning: String,
     @ColumnInfo(name = "scheduled_entry_id") val scheduledEntryId: Long? = null,
+    @ColumnInfo(name = "chosen_option") val chosenOption: String? = null,
+    @ColumnInfo(name = "ai_recommendation") val aiRecommendation: String? = null,
     @ColumnInfo(name = "created_at") val createdAt: Long,
 ) {
     companion object {
@@ -36,5 +38,6 @@ data class ExtractionLogEntity(
         const val OUTCOME_VETOED = "VETOED"
         const val OUTCOME_COMPLETED = "COMPLETED"
         const val OUTCOME_MANUAL_CAPTURE = "MANUAL_CAPTURE"
+        const val OUTCOME_CONFLICT_CHOICE = "CONFLICT_CHOICE"
     }
 }

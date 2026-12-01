@@ -1,5 +1,11 @@
 package com.macbernardsoft.handled
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -8,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
@@ -18,7 +25,12 @@ import com.macbernardsoft.handled.data.HandledSettingsStore
 import com.macbernardsoft.handled.data.OnboardingPreferences
 import com.macbernardsoft.handled.data.ScheduledEntryEntity
 import com.macbernardsoft.handled.extract.PrecisionAnalytics
+import com.macbernardsoft.handled.schedule.ConflictAdvice
+import com.macbernardsoft.handled.schedule.ConflictOption
+import com.macbernardsoft.handled.schedule.HandledNotifier
+import com.macbernardsoft.handled.schedule.LockScreenTodayNotifier
 import com.macbernardsoft.handled.schedule.ScheduleCoordinator
+import com.macbernardsoft.handled.ui.components.ConflictResolutionSheet
 import com.macbernardsoft.handled.ui.components.EntryTimePickerDialog
 import com.macbernardsoft.handled.ui.components.QuickCaptureDialog
 import com.macbernardsoft.handled.ui.debug.DebugSignalsScreen
@@ -34,6 +46,10 @@ import kotlinx.coroutines.withContext
 fun MainNavigation(
     pendingEditEntryId: Long? = null,
     onClearPendingEdit: () -> Unit = {},
+    pendingConflictEntryId: Long? = null,
+    onClearPendingConflict: () -> Unit = {},
+    pendingDetailEntryId: Long? = null,
+    onClearPendingDetail: () -> Unit = {},
     openQuickCapture: Boolean = false,
     onClearQuickCapture: () -> Unit = {},
 ) {
@@ -41,6 +57,7 @@ fun MainNavigation(
     val scope = rememberCoroutineScope()
     val db = remember(context) { HandledDatabase.getInstance(context) }
     val settingsStore = remember(context) { HandledSettingsStore(context) }
+    val coordinator = remember(context, db) { ScheduleCoordinator(context, database = db) }
     val settings by settingsStore.settings.collectAsStateWithLifecycle()
 
     val initialKey = remember(context) {
@@ -48,6 +65,8 @@ fun MainNavigation(
     }
     val backStack = rememberNavBackStack(initialKey)
     var entryBeingEdited by remember { mutableStateOf<ScheduledEntryEntity?>(null) }
+    var activeConflict by remember { mutableStateOf<Pair<ScheduledEntryEntity, ConflictAdvice>?>(null) }
+    var entryDetail by remember { mutableStateOf<ScheduledEntryEntity?>(null) }
     var showQuickCaptureDialog by remember { mutableStateOf(false) }
     var lastExportStatus by remember { mutableStateOf<String?>(null) }
 
@@ -61,11 +80,41 @@ fun MainNavigation(
         )
     }
 
+    fun launchConflictSheet(entry: ScheduledEntryEntity, cantMakeIt: Boolean) {
+        scope.launch {
+            val advice = withContext(Dispatchers.IO) {
+                coordinator.evaluateConflictAdvice(entry, userSignaledCantMakeIt = cantMakeIt)
+            }
+            activeConflict = entry to advice
+        }
+    }
+
     LaunchedEffect(pendingEditEntryId) {
         if (pendingEditEntryId != null && pendingEditEntryId > 0L) {
             entryBeingEdited = withContext(Dispatchers.IO) {
                 db.scheduledEntryDao().getById(pendingEditEntryId)
             }
+        }
+    }
+
+    LaunchedEffect(pendingConflictEntryId) {
+        if (pendingConflictEntryId != null && pendingConflictEntryId > 0L) {
+            val entry = withContext(Dispatchers.IO) {
+                db.scheduledEntryDao().getById(pendingConflictEntryId)
+            }
+            if (entry != null) {
+                launchConflictSheet(entry, cantMakeIt = !entry.hasConflict)
+            }
+            onClearPendingConflict()
+        }
+    }
+
+    LaunchedEffect(pendingDetailEntryId) {
+        if (pendingDetailEntryId != null && pendingDetailEntryId > 0L) {
+            entryDetail = withContext(Dispatchers.IO) {
+                db.scheduledEntryDao().getById(pendingDetailEntryId)
+            }
+            onClearPendingDetail()
         }
     }
 
@@ -88,6 +137,7 @@ fun MainNavigation(
                     onFinished = {
                         backStack.clear()
                         backStack.add(Main)
+                        scope.launch(Dispatchers.IO) { LockScreenTodayNotifier.refresh(context) }
                     },
                 )
             }
@@ -96,6 +146,18 @@ fun MainNavigation(
                     onItemClick = { navKey ->
                         if (backStack.lastOrNull() != navKey) {
                             backStack.add(navKey)
+                        }
+                    },
+                    onOpenConflictSheet = { entry ->
+                        launchConflictSheet(entry, cantMakeIt = true)
+                    },
+                    onToggleLockScreenPlan = { enabled ->
+                        scope.launch(Dispatchers.IO) {
+                            if (enabled) {
+                                LockScreenTodayNotifier.refresh(context)
+                            } else {
+                                LockScreenTodayNotifier.dismiss(context)
+                            }
                         }
                     },
                     historyHeaderContent = {
@@ -157,7 +219,106 @@ fun MainNavigation(
                 entryBeingEdited = null
                 onClearPendingEdit()
                 scope.launch(Dispatchers.IO) {
-                    ScheduleCoordinator(context, database = db).rescheduleAndConfirm(editing.id, newMillis)
+                    coordinator.rescheduleAndConfirm(editing.id, newMillis)
+                }
+            },
+        )
+    }
+
+    val conflictPair = activeConflict
+    if (conflictPair != null) {
+        val (entry, advice) = conflictPair
+        ConflictResolutionSheet(
+            entry = entry,
+            advice = advice,
+            onDismissSheet = { activeConflict = null },
+            onKeepAsIs = {
+                activeConflict = null
+                scope.launch(Dispatchers.IO) {
+                    coordinator.resolveConflictChoice(
+                        entry = entry,
+                        chosenOption = ConflictOption.KEEP_AS_IS,
+                        aiRecommendation = advice.recommendedOption,
+                    )
+                }
+            },
+            onReschedule = { newMillis ->
+                activeConflict = null
+                scope.launch(Dispatchers.IO) {
+                    coordinator.resolveConflictChoice(
+                        entry = entry,
+                        chosenOption = ConflictOption.RESCHEDULE,
+                        aiRecommendation = advice.recommendedOption,
+                        newStartMillis = newMillis,
+                    )
+                }
+            },
+            onCancelEntry = { _ ->
+                activeConflict = null
+                scope.launch(Dispatchers.IO) {
+                    coordinator.resolveConflictChoice(
+                        entry = entry,
+                        chosenOption = ConflictOption.CANCEL,
+                        aiRecommendation = advice.recommendedOption,
+                    )
+                }
+            },
+            onSnoozeIgnore = {
+                activeConflict = null
+                scope.launch(Dispatchers.IO) {
+                    coordinator.resolveConflictChoice(
+                        entry = entry,
+                        chosenOption = ConflictOption.SNOOZE_IGNORE,
+                        aiRecommendation = advice.recommendedOption,
+                    )
+                }
+            },
+        )
+    }
+
+    val detail = entryDetail
+    if (detail != null) {
+        AlertDialog(
+            onDismissRequest = { entryDetail = null },
+            title = { Text(detail.title) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = HandledNotifier.formatHumanTime(detail.scheduledFor),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    if (!detail.location.isNullOrBlank()) {
+                        Text(
+                            text = "Location: ${detail.location}",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    Text(
+                        text = "Status: ${detail.status.lowercase()}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        entryDetail = null
+                        scope.launch(Dispatchers.IO) { coordinator.markDone(detail.id) }
+                    },
+                ) {
+                    Text("Mark done")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        entryDetail = null
+                        launchConflictSheet(detail, cantMakeIt = true)
+                    },
+                ) {
+                    Text("Can't make it")
                 }
             },
         )
@@ -173,7 +334,7 @@ fun MainNavigation(
                 showQuickCaptureDialog = false
                 onClearQuickCapture()
                 scope.launch(Dispatchers.IO) {
-                    ScheduleCoordinator(context, database = db).addManualQuickCapture(
+                    coordinator.addManualQuickCapture(
                         title = title,
                         person = person,
                         scheduledForMillis = scheduledForMillis,

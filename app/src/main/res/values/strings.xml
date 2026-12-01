@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">Handled</string>
     <string name="widget_description">Shows your next upcoming Handled commitment with backup quick capture.</string>
+    <string name="widget_today_description">Today at a glance: next 3 (2x2) or 5 (4x2) activities on home or lock screen.</string>
 </resources>

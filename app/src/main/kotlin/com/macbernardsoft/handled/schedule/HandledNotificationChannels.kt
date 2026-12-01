@@ -9,6 +9,8 @@ object HandledNotificationChannels {
     const val CHANNEL_HEADS_UP = "handled_heads_up_v1"
     const val CHANNEL_FULL_ALARM = "handled_full_alarm_v1"
     const val CHANNEL_BRIEFING = "handled_daily_briefing_v1"
+    const val CHANNEL_CONFLICT = "handled_conflict_counselor_v1"
+    const val CHANNEL_LOCKSCREEN_TODAY = "handled_lockscreen_today_v1"
 
     fun ensureCreated(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -41,6 +43,23 @@ object HandledNotificationChannels {
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
                 description = "Daily 7 AM summary of today's confirmed schedule."
+            },
+            NotificationChannel(
+                CHANNEL_CONFLICT,
+                "Schedule conflict advisor",
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = "AI-suggested resolution options when commitments overlap by 30 minutes or more."
+            },
+            NotificationChannel(
+                CHANNEL_LOCKSCREEN_TODAY,
+                "Today's plan (Lock screen)",
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = "Persistent silent lock-screen overview of activities remaining today."
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
             },
         )
         manager.createNotificationChannels(channels)

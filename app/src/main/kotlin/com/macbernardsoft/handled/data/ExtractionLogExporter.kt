@@ -45,6 +45,12 @@ object ExtractionLogExporter {
                 append("\"outcome\":\"").append(escapeJson(log.outcome)).append("\",")
                 append("\"reasoning\":\"").append(escapeJson(log.reasoning)).append("\",")
                 append("\"scheduled_entry_id\":").append(log.scheduledEntryId?.toString() ?: "null").append(',')
+                append("\"chosen_option\":")
+                if (log.chosenOption != null) append('"').append(escapeJson(log.chosenOption)).append('"') else append("null")
+                append(',')
+                append("\"ai_recommendation\":")
+                if (log.aiRecommendation != null) append('"').append(escapeJson(log.aiRecommendation)).append('"') else append("null")
+                append(',')
                 append("\"created_at\":").append(log.createdAt)
                 append('}')
             }

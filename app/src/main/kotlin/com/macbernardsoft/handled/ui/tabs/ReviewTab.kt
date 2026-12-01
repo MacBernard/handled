@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -21,16 +20,12 @@ import androidx.compose.ui.unit.dp
 import com.macbernardsoft.handled.data.ExtractionLogEntity
 import com.macbernardsoft.handled.data.ScheduledEntryEntity
 import com.macbernardsoft.handled.schedule.HandledNotifier
-import com.macbernardsoft.handled.ui.components.EchoLimePillButton
-import com.macbernardsoft.handled.ui.components.EchoSourcePill
-import com.macbernardsoft.handled.ui.components.FoldableReasoningDisclosure
-import com.macbernardsoft.handled.ui.components.InlineStatusLine
-import com.macbernardsoft.handled.ui.components.LiquidGlassCard
-import com.macbernardsoft.handled.ui.components.StreamingExplanationText
-import com.macbernardsoft.handled.ui.theme.EchoAmber
-import com.macbernardsoft.handled.ui.theme.EchoLime
-import com.macbernardsoft.handled.ui.theme.EchoMuted
-import com.macbernardsoft.handled.ui.theme.EchoPaper
+import com.macbernardsoft.handled.ui.components.HandledCard
+import com.macbernardsoft.handled.ui.components.HandledChip
+import com.macbernardsoft.handled.ui.components.HandledPrimaryButton
+import com.macbernardsoft.handled.ui.components.HandledSecondaryButton
+import com.macbernardsoft.handled.ui.components.ReasoningDisclosureChip
+import com.macbernardsoft.handled.ui.theme.ConfidenceLowDot
 import kotlin.math.roundToInt
 
 @Composable
@@ -47,30 +42,19 @@ fun ReviewTab(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(key = "review_status") {
-            InlineStatusLine(
-                text = if (provisionalEntries.isEmpty()) {
-                    "one-tap review queue clear"
-                } else {
-                    "${provisionalEntries.size} ambiguous commitment(s) waiting for one tap"
-                },
-                dotColor = if (provisionalEntries.isEmpty()) EchoLime else EchoAmber,
-            )
-        }
-
         if (provisionalEntries.isEmpty()) {
             item(key = "empty_review") {
-                LiquidGlassCard {
+                HandledCard {
                     Text(
                         text = "Nothing waiting for review",
                         style = MaterialTheme.typography.titleLarge,
-                        color = EchoPaper,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "When a message lands between your provisional and auto-confirm thresholds, Handled streams a quick one-tap question here so you can confirm, change time, or veto.",
+                        text = "Ambiguous messages between your provisional and auto-confirm thresholds appear here for one-tap confirmation.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = EchoMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -108,33 +92,33 @@ private fun ProvisionalEntryCard(
         else -> "Message"
     }
 
-    val explanation = remember(entry.person, timeLabel, entry.title) {
-        "Schedule ${entry.person} for $timeLabel based on \"${entry.title}\"?"
-    }
-
-    LiquidGlassCard(accentGlow = true) {
+    HandledCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            EchoSourcePill(primary = sourceApp, secondary = "$pct% confidence", accentColor = EchoLime)
-            EchoSourcePill(primary = timeLabel, accentColor = EchoAmber)
+            HandledChip(text = "${entry.person}, $sourceApp", dotColor = ConfidenceLowDot)
+            HandledChip(text = timeLabel)
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
-        StreamingExplanationText(
-            fullText = explanation,
-            focusWords = listOf(entry.person, timeLabel),
-            streamKey = entry.id,
+        Text(
+            text = "${entry.person}, $timeLabel?",
             style = MaterialTheme.typography.titleMedium,
-            wordDelayMs = 30L,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = entry.title,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
         if (log != null && log.reasoning.isNotBlank()) {
             Spacer(modifier = Modifier.height(10.dp))
-            FoldableReasoningDisclosure(
+            ReasoningDisclosureChip(
                 reasoning = log.reasoning,
                 sourceLabel = "$sourceApp · ${log.engineName}",
                 confidencePct = pct,
@@ -148,15 +132,10 @@ private fun ProvisionalEntryCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            EchoLimePillButton(
-                text = "Yes",
-                onClick = onConfirm,
-            )
-            OutlinedButton(onClick = onChangeTime) {
-                Text("Change", color = EchoPaper)
-            }
+            HandledPrimaryButton(text = "Yes", onClick = onConfirm)
+            HandledSecondaryButton(text = "Change", onClick = onChangeTime)
             TextButton(onClick = onDismissVeto) {
-                Text("Dismiss", color = EchoMuted)
+                Text("Dismiss", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

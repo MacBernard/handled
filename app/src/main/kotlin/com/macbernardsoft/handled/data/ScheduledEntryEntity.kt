@@ -17,10 +17,14 @@ data class ScheduledEntryEntity(
     @ColumnInfo(name = "title") val title: String,
     @ColumnInfo(name = "person") val person: String,
     @ColumnInfo(name = "scheduled_for") val scheduledFor: Long,
+    @ColumnInfo(name = "duration_minutes") val durationMinutes: Int = 60,
+    @ColumnInfo(name = "location") val location: String? = null,
     @ColumnInfo(name = "source_signal_id") val sourceSignalId: Long?,
     @ColumnInfo(name = "status") val status: String,
     @ColumnInfo(name = "reminder_state") val reminderState: String = REMINDER_PENDING,
     @ColumnInfo(name = "confidence") val confidence: Float = 1.0f,
+    @ColumnInfo(name = "has_conflict") val hasConflict: Boolean = false,
+    @ColumnInfo(name = "conflict_summary") val conflictSummary: String? = null,
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long = createdAt,
     @ColumnInfo(name = "is_manual_capture") val isManualCapture: Boolean = false,
@@ -35,6 +39,7 @@ data class ScheduledEntryEntity(
         const val REMINDER_HEADS_UP_SENT = "HEADS_UP_SENT"
         const val REMINDER_ALARM_ACTIVE = "ALARM_ACTIVE"
         const val REMINDER_SNOOZED = "SNOOZED"
+        const val REMINDER_SNOOZED_IGNORED = "SNOOZED_IGNORED"
         const val REMINDER_ACKNOWLEDGED = "ACKNOWLEDGED"
         const val REMINDER_CANCELLED = "CANCELLED"
     }

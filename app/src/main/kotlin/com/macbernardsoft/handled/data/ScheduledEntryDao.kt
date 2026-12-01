@@ -79,6 +79,25 @@ interface ScheduledEntryDao {
     @Query("SELECT * FROM scheduled_entries WHERE status = 'CONFIRMED' AND scheduled_for >= :nowMillis ORDER BY scheduled_for ASC")
     suspend fun getFutureConfirmed(nowMillis: Long): List<ScheduledEntryEntity>
 
+    @Query(
+        """
+        SELECT * FROM scheduled_entries
+        WHERE status IN ('CONFIRMED', 'PROVISIONAL')
+          AND scheduled_for >= :fromMillis
+          AND scheduled_for < :toMillis
+        ORDER BY scheduled_for ASC
+        """,
+    )
+    suspend fun getTodayUpcomingForSurface(fromMillis: Long, toMillis: Long): List<ScheduledEntryEntity>
+
+    @Query(
+        """
+        DELETE FROM scheduled_entries
+        WHERE reminder_state = 'SNOOZED_IGNORED' AND scheduled_for <= :nowMillis
+        """,
+    )
+    suspend fun dropExpiredSnoozedIgnored(nowMillis: Long)
+
     @Query("UPDATE scheduled_entries SET status = :status, updated_at = :updatedAt WHERE id = :id")
     suspend fun updateStatus(id: Long, status: String, updatedAt: Long)
 

@@ -1,7 +1,6 @@
 package com.macbernardsoft.handled.ui.tabs
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,31 +10,27 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 import com.macbernardsoft.handled.data.ExtractionLogEntity
 import com.macbernardsoft.handled.data.ScheduledEntryEntity
 import com.macbernardsoft.handled.schedule.HandledNotifier
 import com.macbernardsoft.handled.schedule.ScheduleGrouping
-import com.macbernardsoft.handled.ui.components.EchoLimePillButton
-import com.macbernardsoft.handled.ui.components.EchoSourcePill
-import com.macbernardsoft.handled.ui.components.FoldableReasoningDisclosure
-import com.macbernardsoft.handled.ui.components.InlineStatusLine
-import com.macbernardsoft.handled.ui.components.LiquidGlassCard
-import com.macbernardsoft.handled.ui.components.OdometerStat
-import com.macbernardsoft.handled.ui.components.StreamingExplanationText
-import com.macbernardsoft.handled.ui.theme.EchoAmber
-import com.macbernardsoft.handled.ui.theme.EchoCoral
-import com.macbernardsoft.handled.ui.theme.EchoLime
-import com.macbernardsoft.handled.ui.theme.EchoMuted
-import com.macbernardsoft.handled.ui.theme.EchoPaper
+import com.macbernardsoft.handled.ui.components.HandledCard
+import com.macbernardsoft.handled.ui.components.HandledChip
+import com.macbernardsoft.handled.ui.components.HandledPrimaryButton
+import com.macbernardsoft.handled.ui.components.HandledSecondaryButton
+import com.macbernardsoft.handled.ui.components.ReasoningDisclosureChip
+import com.macbernardsoft.handled.ui.components.TabularStatItem
+import com.macbernardsoft.handled.ui.theme.ConfidenceHighDot
+import com.macbernardsoft.handled.ui.theme.ConfidenceLowDot
+import com.macbernardsoft.handled.ui.theme.FlagshipError
 import kotlin.math.roundToInt
 
 @Composable
@@ -43,7 +38,6 @@ fun HomeTab(
     confirmedEntries: List<ScheduledEntryEntity>,
     provisionalCount: Int,
     weeklyCaughtCount: Int,
-    enabledAppCount: Int,
     logByEntryId: Map<Long, ExtractionLogEntity>,
     isDegraded: Boolean,
     missingPermissionsCount: Int,
@@ -51,6 +45,7 @@ fun HomeTab(
     onOpenReviewTab: () -> Unit,
     onMarkDone: (ScheduledEntryEntity) -> Unit,
     onChangeTime: (ScheduledEntryEntity) -> Unit,
+    onCantMakeIt: (ScheduledEntryEntity) -> Unit,
     onDismiss: (ScheduledEntryEntity) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -66,53 +61,68 @@ fun HomeTab(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(key = "pulse_hero") {
-            LiquidGlassCard(accentGlow = !isDegraded, warningGlow = isDegraded) {
-                InlineStatusLine(
-                    text = when {
-                        isDegraded -> "degraded · $missingPermissionsCount permission(s) missing"
-                        provisionalCount > 0 -> "watching $enabledAppCount apps · $provisionalCount awaiting tap"
-                        else -> "watching $enabledAppCount apps locally · zero cloud"
-                    },
-                    dotColor = when {
-                        isDegraded -> EchoCoral
-                        provisionalCount > 0 -> EchoAmber
-                        else -> EchoLime
-                    },
+        item(key = "stats_strip") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TabularStatItem(
+                    label = "caught",
+                    value = weeklyCaughtCount.toString().padStart(2, '0'),
+                    accentValue = false,
                 )
+                TabularStatItem(
+                    label = "scheduled",
+                    value = confirmedEntries.size.toString().padStart(2, '0'),
+                    accentValue = true,
+                )
+                TabularStatItem(
+                    label = "to review",
+                    value = provisionalCount.toString().padStart(2, '0'),
+                    accentValue = provisionalCount > 0,
+                )
+            }
+        }
 
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    OdometerStat(
-                        valueText = weeklyCaughtCount.toString().padStart(2, '0'),
-                        label = "caught (7d)",
-                        accentColor = EchoLime,
+        if (isDegraded) {
+            item(key = "degraded_notice") {
+                HandledCard(borderColor = FlagshipError.copy(alpha = 0.5f)) {
+                    Text(
+                        text = "Running in degraded mode ($missingPermissionsCount missing)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
-                    OdometerStat(
-                        valueText = confirmedEntries.size.toString().padStart(2, '0'),
-                        label = "scheduled",
-                        accentColor = EchoPaper,
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Some signals or exact alarms are paused until permissions are granted.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    OdometerStat(
-                        valueText = provisionalCount.toString().padStart(2, '0'),
-                        label = "to review",
-                        accentColor = if (provisionalCount > 0) EchoAmber else EchoMuted,
-                    )
-                }
-
-                if (isDegraded) {
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     TextButton(onClick = onOpenDiagnostics) {
-                        Text("Inspect missing permissions in Diagnostics →", color = EchoCoral)
+                        Text("Open Diagnostics", color = MaterialTheme.colorScheme.primary)
                     }
-                } else if (provisionalCount > 0) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    TextButton(onClick = onOpenReviewTab) {
-                        Text("Open Review queue ($provisionalCount waiting) →", color = EchoLime)
+                }
+            }
+        }
+
+        if (provisionalCount > 0) {
+            item(key = "review_callout") {
+                HandledCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "$provisionalCount item(s) waiting in Review",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        TextButton(onClick = onOpenReviewTab) {
+                            Text("Review", color = MaterialTheme.colorScheme.primary)
+                        }
                     }
                 }
             }
@@ -120,17 +130,17 @@ fun HomeTab(
 
         if (sections.isEmpty()) {
             item(key = "empty_home") {
-                LiquidGlassCard {
+                HandledCard {
                     Text(
                         text = "Your schedule is clear",
                         style = MaterialTheme.typography.titleLarge,
-                        color = EchoPaper,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Handled watches allowed message notifications on-device and schedules commitments automatically — zero typing required.",
+                        text = "Handled watches allowed message notifications locally and schedules commitments automatically — zero typing required.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = EchoMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -138,19 +148,18 @@ fun HomeTab(
             sections.forEach { section ->
                 item(key = "header_${section.title}") {
                     Text(
-                        text = section.title.uppercase(),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = EchoLime,
+                        text = section.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
                 items(section.entries, key = { it.id }) { entry ->
-                    val log = logByEntryId[entry.id]
                     ConfirmedEntryCard(
                         entry = entry,
-                        log = log,
+                        log = logByEntryId[entry.id],
                         onMarkDone = { onMarkDone(entry) },
                         onChangeTime = { onChangeTime(entry) },
+                        onCantMakeIt = { onCantMakeIt(entry) },
                         onDismiss = { onDismiss(entry) },
                     )
                 }
@@ -165,12 +174,14 @@ private fun ConfirmedEntryCard(
     log: ExtractionLogEntity?,
     onMarkDone: () -> Unit,
     onChangeTime: () -> Unit,
+    onCantMakeIt: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val timeLabel = remember(entry.scheduledFor) {
         HandledNotifier.formatHumanTime(entry.scheduledFor)
     }
     val pct = (entry.confidence * 100f).roundToInt()
+    val isSnoozedGreyed = entry.reminderState == ScheduledEntryEntity.REMINDER_SNOOZED_IGNORED
     val sourceLabel = remember(log?.packageName, entry.isManualCapture) {
         when {
             entry.isManualCapture -> "Quick Capture"
@@ -178,63 +189,73 @@ private fun ConfirmedEntryCard(
             log?.packageName == "com.whatsapp.w4b" -> "WhatsApp Business"
             log?.packageName == "org.telegram.messenger" -> "Telegram"
             log?.packageName == "com.facebook.orca" -> "Messenger"
-            !log?.packageName.isNullOrBlank() -> log!!.packageName.substringAfterLast('.')
-            else -> "Local signal"
+            !log?.packageName.isNullOrBlank() -> log.packageName.substringAfterLast('.')
+            else -> "Local"
         }
     }
+    val dotColor = if (pct >= 80) ConfidenceHighDot else ConfidenceLowDot
 
-    LiquidGlassCard(accentGlow = pct >= 80) {
+    HandledCard(
+        modifier = Modifier.alpha(if (isSnoozedGreyed) 0.55f else 1f),
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            EchoSourcePill(
-                primary = entry.person,
-                secondary = sourceLabel,
-                accentColor = EchoPaper,
+            HandledChip(
+                text = "${entry.person}, $sourceLabel",
+                dotColor = dotColor,
             )
-            EchoSourcePill(
-                primary = timeLabel,
-                accentColor = EchoLime,
+            HandledChip(text = timeLabel)
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Text(
+            text = entry.title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+
+        if (isSnoozedGreyed) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Snoozed · drops silently at start time if untouched",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
-
-        StreamingExplanationText(
-            fullText = entry.title,
-            focusWords = listOf(entry.person, "tomorrow", "today", "tonight", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "am", "pm", "meeting", "call"),
-            streamKey = entry.id,
-            style = MaterialTheme.typography.titleMedium,
-            wordDelayMs = 24L,
-        )
-
         if (log != null && log.reasoning.isNotBlank()) {
-            Spacer(modifier = Modifier.height(8.dp))
-            FoldableReasoningDisclosure(
+            Spacer(modifier = Modifier.height(10.dp))
+            ReasoningDisclosureChip(
                 reasoning = log.reasoning,
                 sourceLabel = "$sourceLabel · ${log.engineName}",
                 confidencePct = pct,
             )
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            EchoLimePillButton(
+            HandledPrimaryButton(
                 text = "Done",
                 onClick = onMarkDone,
             )
-            OutlinedButton(onClick = onChangeTime) {
-                Text("Change", color = EchoPaper)
+            HandledSecondaryButton(
+                text = "Change",
+                onClick = onChangeTime,
+            )
+            TextButton(onClick = onCantMakeIt) {
+                Text("Can't make it", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             TextButton(onClick = onDismiss) {
-                Text("Dismiss", color = EchoMuted)
+                Text("Dismiss", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

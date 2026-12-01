@@ -17,13 +17,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.macbernardsoft.handled.data.ExtractionLogEntity
-import com.macbernardsoft.handled.ui.components.EchoSourcePill
-import com.macbernardsoft.handled.ui.components.LiquidGlassCard
-import com.macbernardsoft.handled.ui.theme.EchoAmber
-import com.macbernardsoft.handled.ui.theme.EchoCoral
-import com.macbernardsoft.handled.ui.theme.EchoLime
-import com.macbernardsoft.handled.ui.theme.EchoMuted
-import com.macbernardsoft.handled.ui.theme.EchoPaper
+import com.macbernardsoft.handled.ui.components.HandledCard
+import com.macbernardsoft.handled.ui.components.HandledChip
+import com.macbernardsoft.handled.ui.theme.ConfidenceHighDot
+import com.macbernardsoft.handled.ui.theme.ConfidenceLowDot
+import com.macbernardsoft.handled.ui.theme.FlagshipError
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -38,7 +36,7 @@ fun HistoryTab(
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (headerContent != null) {
             item(key = "history_header") {
@@ -48,17 +46,17 @@ fun HistoryTab(
 
         if (logs.isEmpty()) {
             item(key = "empty_history") {
-                LiquidGlassCard {
+                HandledCard {
                     Text(
                         text = "No extraction log entries yet",
                         style = MaterialTheme.typography.titleLarge,
-                        color = EchoPaper,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Every notification Handled evaluates is logged locally with its confidence score, tier, and outcome so you can calibrate thresholds honestly.",
+                        text = "Every notification Handled evaluates is logged locally with its confidence score, tier, and outcome.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = EchoMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -79,21 +77,16 @@ private fun ExtractionLogRow(row: ExtractionLogEntity) {
     }
     val pct = (row.confidence * 100f).roundToInt()
 
-    val outcomeAccent = when (row.outcome) {
+    val outcomeDot = when (row.outcome) {
         ExtractionLogEntity.OUTCOME_CONFIRMED,
         ExtractionLogEntity.OUTCOME_COMPLETED,
-        -> EchoLime
-        ExtractionLogEntity.OUTCOME_VETOED -> EchoCoral
-        ExtractionLogEntity.OUTCOME_PROVISIONAL -> EchoAmber
-        else -> EchoMuted
+        -> ConfidenceHighDot
+        ExtractionLogEntity.OUTCOME_VETOED -> FlagshipError
+        ExtractionLogEntity.OUTCOME_PROVISIONAL -> ConfidenceLowDot
+        else -> null
     }
 
-    LiquidGlassCard(
-        accentGlow = row.outcome == ExtractionLogEntity.OUTCOME_CONFIRMED ||
-            row.outcome == ExtractionLogEntity.OUTCOME_COMPLETED,
-        warningGlow = row.outcome == ExtractionLogEntity.OUTCOME_VETOED,
-        contentPadding = 14.dp,
-    ) {
+    HandledCard(contentPadding = 16.dp) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -102,21 +95,21 @@ private fun ExtractionLogRow(row: ExtractionLogEntity) {
             Text(
                 text = "${row.sender} · $timeText",
                 style = MaterialTheme.typography.labelMedium,
-                color = EchoMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                EchoSourcePill(primary = "$pct%", accentColor = EchoPaper)
-                EchoSourcePill(primary = row.outcome, accentColor = outcomeAccent)
+                HandledChip(text = "$pct%")
+                HandledChip(text = row.outcome.lowercase(), dotColor = outcomeDot)
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         Text(
             text = row.inputText,
             style = MaterialTheme.typography.bodyMedium,
-            color = EchoPaper,
+            color = MaterialTheme.colorScheme.onSurface,
         )
 
         Spacer(modifier = Modifier.height(4.dp))
@@ -124,7 +117,7 @@ private fun ExtractionLogRow(row: ExtractionLogEntity) {
         Text(
             text = row.reasoning,
             style = MaterialTheme.typography.bodySmall,
-            color = EchoMuted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

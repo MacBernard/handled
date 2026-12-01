@@ -10,6 +10,7 @@ data class HandledSettings(
     val provisionalThreshold: Float = ExtractionConfig.DEFAULT_PROVISIONAL_THRESHOLD,
     val autoConfirmThreshold: Float = ExtractionConfig.DEFAULT_AUTO_CONFIRM_THRESHOLD,
     val askBeforeScheduling: Boolean = true,
+    val showLockScreenToday: Boolean = true,
     val useOnDeviceModel: Boolean = false,
 ) {
     fun toExtractionConfig(): ExtractionConfig = ExtractionConfig(
@@ -52,6 +53,11 @@ class HandledSettingsStore(context: Context) {
         _settings.value = readCurrent()
     }
 
+    fun setShowLockScreenToday(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SHOW_LOCK_SCREEN_TODAY, enabled).apply()
+        _settings.value = readCurrent()
+    }
+
     fun setUseOnDeviceModel(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_USE_ON_DEVICE_MODEL, enabled).apply()
         _settings.value = readCurrent()
@@ -67,6 +73,7 @@ class HandledSettingsStore(context: Context) {
             ExtractionConfig.DEFAULT_AUTO_CONFIRM_THRESHOLD,
         ),
         askBeforeScheduling = prefs.getBoolean(KEY_ASK_BEFORE_SCHEDULING, true),
+        showLockScreenToday = prefs.getBoolean(KEY_SHOW_LOCK_SCREEN_TODAY, true),
         useOnDeviceModel = prefs.getBoolean(KEY_USE_ON_DEVICE_MODEL, false),
     )
 
@@ -75,6 +82,7 @@ class HandledSettingsStore(context: Context) {
         private const val KEY_PROVISIONAL_THRESHOLD = "provisional_threshold"
         private const val KEY_AUTO_CONFIRM_THRESHOLD = "auto_confirm_threshold"
         private const val KEY_ASK_BEFORE_SCHEDULING = "ask_before_scheduling"
+        private const val KEY_SHOW_LOCK_SCREEN_TODAY = "show_lock_screen_today"
         private const val KEY_USE_ON_DEVICE_MODEL = "use_on_device_model"
     }
 }

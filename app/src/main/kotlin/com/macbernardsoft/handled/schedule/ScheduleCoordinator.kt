@@ -15,6 +15,8 @@ class ScheduleCoordinator(
     private val scheduler: ReminderScheduler = ReminderScheduler(context),
     private val notifier: HandledNotifier = HandledNotifier(context),
 ) {
+    private val appContext = context.applicationContext
+
     fun onEntryCreated(entry: ScheduledEntryEntity) {
         when (entry.status) {
             ScheduledEntryEntity.STATUS_CONFIRMED -> {
@@ -24,6 +26,7 @@ class ScheduleCoordinator(
                 notifier.showProvisionalQuestion(entry)
             }
         }
+        NextEntryWidgetProvider.requestRefresh(appContext)
     }
 
     suspend fun confirmEntry(entryId: Long) {
@@ -34,6 +37,7 @@ class ScheduleCoordinator(
         database.extractionLogDao().updateOutcomeForEntry(entryId, ExtractionLogEntity.OUTCOME_CONFIRMED)
         notifier.cancelProvisionalNotification(entryId)
         scheduler.scheduleForConfirmedEntry(entry.copy(status = ScheduledEntryEntity.STATUS_CONFIRMED))
+        NextEntryWidgetProvider.requestRefresh(appContext)
     }
 
     suspend fun rescheduleAndConfirm(entryId: Long, newScheduledForMillis: Long) {
@@ -57,6 +61,7 @@ class ScheduleCoordinator(
                 reminderState = ScheduledEntryEntity.REMINDER_PENDING,
             ),
         )
+        NextEntryWidgetProvider.requestRefresh(appContext)
     }
 
     suspend fun dismissAndVeto(entryId: Long) {
@@ -65,6 +70,7 @@ class ScheduleCoordinator(
         notifier.cancelReminderNotification(entryId)
         database.extractionLogDao().updateOutcomeForEntry(entryId, ExtractionLogEntity.OUTCOME_VETOED)
         database.scheduledEntryDao().deleteById(entryId)
+        NextEntryWidgetProvider.requestRefresh(appContext)
     }
 
     suspend fun acknowledgeReminder(entryId: Long) {
@@ -90,6 +96,7 @@ class ScheduleCoordinator(
             updatedAt = now,
         )
         database.extractionLogDao().updateOutcomeForEntry(entryId, ExtractionLogEntity.OUTCOME_COMPLETED)
+        NextEntryWidgetProvider.requestRefresh(appContext)
     }
 
     suspend fun snoozeReminder(entryId: Long) {

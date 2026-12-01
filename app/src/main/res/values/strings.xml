@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Handled</string>
+    <string name="widget_description">Shows your next upcoming Handled commitment with backup quick capture.</string>
 </resources>

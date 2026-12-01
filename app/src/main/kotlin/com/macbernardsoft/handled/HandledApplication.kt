@@ -3,6 +3,7 @@ package com.macbernardsoft.handled
 import android.app.Application
 import com.macbernardsoft.handled.data.AllowlistDefaults
 import com.macbernardsoft.handled.data.HandledDatabase
+import com.macbernardsoft.handled.schedule.DailyBriefingScheduler
 import com.macbernardsoft.handled.schedule.HandledNotificationChannels
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +20,7 @@ class HandledApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         HandledNotificationChannels.ensureCreated(this)
+        DailyBriefingScheduler.scheduleDailyBriefing(this)
         applicationScope.launch {
             database.allowedPackageDao().insertIgnore(AllowlistDefaults.buildInitialList(this@HandledApplication))
         }

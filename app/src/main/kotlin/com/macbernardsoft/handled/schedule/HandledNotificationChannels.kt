@@ -4,6 +4,9 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.media.AudioAttributes
+import android.net.Uri
+import com.macbernardsoft.handled.R
 
 object HandledNotificationChannels {
     const val CHANNEL_PROVISIONAL = "handled_provisional_v1"
@@ -12,13 +15,21 @@ object HandledNotificationChannels {
     const val CHANNEL_BRIEFING = "handled_daily_briefing_v1"
     const val CHANNEL_CONFLICT = "handled_conflict_counselor_v1"
     private const val LEGACY_CHANNEL_LOCKSCREEN_TODAY_V1 = "handled_lockscreen_today_v1"
-    const val CHANNEL_LOCKSCREEN_TODAY = "handled_lockscreen_today_v2"
+    private const val LEGACY_CHANNEL_LOCKSCREEN_TODAY_V2 = "handled_lockscreen_today_v2"
+    const val CHANNEL_LOCKSCREEN_TODAY = "handled_lockscreen_today_v3"
     const val CHANNEL_WEEKLY_DIGEST = "handled_weekly_digest_v1"
 
     fun ensureCreated(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        // Remove v1 LOW-importance channel (Android 12/13+ hides IMPORTANCE_LOW notifications on lock screens).
+        // Remove legacy silent channels (Android 12/13+ demotes sound=null channels to importance=2 and hides them on lock screens).
         runCatching { manager.deleteNotificationChannel(LEGACY_CHANNEL_LOCKSCREEN_TODAY_V1) }
+        runCatching { manager.deleteNotificationChannel(LEGACY_CHANNEL_LOCKSCREEN_TODAY_V2) }
+
+        val silentAudioUri = Uri.parse("android.resource://${context.packageName}/${R.raw.handled_silence}")
+        val silentAudioAttrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
         val channels = listOf(
             NotificationChannel(
                 CHANNEL_PROVISIONAL,
@@ -62,7 +73,7 @@ object HandledNotificationChannels {
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
                 description = "Persistent silent lock-screen overview of activities remaining today."
-                setSound(null, null)
+                setSound(silentAudioUri, silentAudioAttrs)
                 enableVibration(false)
                 enableLights(false)
                 setShowBadge(false)

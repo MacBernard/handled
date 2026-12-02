@@ -88,14 +88,17 @@ class HandledSignalListener : NotificationListenerService() {
                     postedAt = parsed.postedAt,
                     isGroup = parsed.isGroup,
                     processed = false,
+                    isSelf = parsed.isSelf,
                 )
                 val signalId = signalDao.insert(signalEntity)
-                ContactDirectorySync.recordSignalSender(
-                    database = db,
-                    sender = parsed.sender,
-                    packageName = parsed.packageName,
-                    timestampMillis = parsed.postedAt,
-                )
+                if (!parsed.isSelf) {
+                    ContactDirectorySync.recordSignalSender(
+                        database = db,
+                        sender = parsed.sender,
+                        packageName = parsed.packageName,
+                        timestampMillis = parsed.postedAt,
+                    )
+                }
                 pipeline.processSignal(signalEntity.copy(id = signalId))
             }
         }
@@ -137,16 +140,28 @@ class HandledSignalListener : NotificationListenerService() {
             NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification)
         }.getOrNull()
 
+        // Prompt H1: detect self participant from MessagingStyle.user or EXTRA_SELF_DISPLAY_NAME.
+        val styleUser = messagingStyle?.user
+        val selfDisplayName = styleUser?.name?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+            ?: extras.getCharSequence(Notification.EXTRA_SELF_DISPLAY_NAME)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+            ?: extras.getCharSequence("android.selfDisplayName")?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+
         val allStyleMessages = messagingStyle?.messages
             ?.mapNotNull { msg ->
                 val body = msg.text?.toString()?.trim().orEmpty()
                 if (body.isEmpty()) {
                     null
                 } else {
+                    val msgPerson = msg.person
+                    val msgPersonName = msgPerson?.name?.toString()
+                    val isSelfMessage = msgPerson == null ||
+                        (styleUser != null && msgPerson.key != null && msgPerson.key == styleUser.key) ||
+                        NotificationFilter.isSelfSenderName(msgPersonName, selfDisplayName)
                     ConversationMessageInput(
-                        sender = msg.person?.name?.toString(),
+                        sender = if (isSelfMessage) NotificationFilter.SELF_SENDER else msgPersonName,
                         text = body,
                         timestamp = if (msg.timestamp > 0L) msg.timestamp else sbn.postTime,
+                        isSelf = isSelfMessage,
                     )
                 }
             }
@@ -175,6 +190,7 @@ class HandledSignalListener : NotificationListenerService() {
             isSilent = isSilentChannel || isSilentCategory || isSilentFlag,
             title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
             subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
+            selfDisplayName = selfDisplayName,
             conversationTitle = conversationTitle,
             messagingPersonName = messagingPersonName,
             latestMessageSender = lastMessage?.sender,

@@ -5,6 +5,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -57,6 +59,7 @@ import java.util.Locale
  * Prompt G3: Records module tab — Weekly Pending Digest, Receipt OCR Expenses + Monthly Summary,
  * Encrypted Files Vault, and Auto-Built Contact Directory.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RecordsTab(
     initialSectionIndex: Int = 0,
@@ -114,11 +117,11 @@ fun RecordsTab(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "records_subtabs") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+            // Prompt H4: FlowRow wraps cleanly on narrow screens so Contacts never clips to "Conta..."
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 HandledChip(
                     text = if (digest.totalPendingCount > 0) "Digest (${digest.totalPendingCount})" else "Digest",

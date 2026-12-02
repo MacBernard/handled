@@ -8,12 +8,16 @@
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
-    <!-- Optional sideload-gated SMS body ingestion (Prompt F5); Play builds disable this toggle via BuildConfig. -->
+    <!-- Prompt H2: allows locked-phone heads-up confirmation prompt to surface via sanctioned full-screen intent (NO SYSTEM_ALERT_WINDOW). -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- Optional sideload-gated SMS body ingestion (Prompt F5 + H1); Play builds disable this toggle via BuildConfig. -->
     <uses-permission android:name="android.permission.READ_SMS" />
 
     <application
         android:name=".HandledApplication"
-        android:allowBackup="false"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"

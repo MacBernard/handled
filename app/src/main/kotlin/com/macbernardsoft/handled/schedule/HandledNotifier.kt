@@ -19,26 +19,43 @@ import java.time.format.DateTimeFormatter
 
 class HandledNotifier(private val context: Context) {
 
-    fun showProvisionalQuestion(entry: ScheduledEntryEntity) {
+    /**
+     * Prompt H2: Instant heads-up confirmation banner for provisional items (0.40–0.79)
+     * over any app and on the lock screen (VISIBILITY_PUBLIC + full-screen intent).
+     * Never uses SYSTEM_ALERT_WINDOW.
+     */
+    fun showProvisionalQuestion(
+        entry: ScheduledEntryEntity,
+        signalSummary: String? = null,
+    ) {
         if (!canPostNotifications()) return
         HandledNotificationChannels.ensureCreated(context)
 
         val timeText = formatHumanTime(entry.scheduledFor)
-        val questionTitle = "${entry.person}, $timeText?"
+        val confirmTitle = "Confirm: ${entry.title}"
+        val summaryLine = signalSummary?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            "${entry.person} · $timeText — ${it.take(90)}"
+        } ?: "${entry.person} · $timeText"
 
         val yesIntent = buildActionBroadcast(entry.id, ScheduleActionReceiver.ACTION_CONFIRM, 1)
         val dismissIntent = buildActionBroadcast(entry.id, ScheduleActionReceiver.ACTION_DISMISS_VETO, 2)
         val changeIntent = buildEditActivityIntent(entry.id)
+        val fullScreenConfirmIntent = buildConfirmActivityIntent(entry.id)
 
         val notification = NotificationCompat.Builder(context, HandledNotificationChannels.CHANNEL_PROVISIONAL)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle(questionTitle)
-            .setContentText(entry.title)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(entry.title))
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setContentTitle(confirmTitle)
+            .setContentText(summaryLine)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(summaryLine))
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setFullScreenIntent(fullScreenConfirmIntent, true)
             .setAutoCancel(false)
-            .setContentIntent(changeIntent)
-            .addAction(0, "Yes", yesIntent)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(fullScreenConfirmIntent)
+            .addAction(0, "Yes, schedule", yesIntent)
             .addAction(0, "Change", changeIntent)
             .addAction(0, "Dismiss", dismissIntent)
             .build()
@@ -156,6 +173,20 @@ class HandledNotifier(private val context: Context) {
             putExtra(MainActivity.EXTRA_EDIT_ENTRY_ID, entryId)
         }
         val requestCode = ((entryId.toInt() and 0x0FFF) shl 4) + 9
+        return PendingIntent.getActivity(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun buildConfirmActivityIntent(entryId: Long): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(MainActivity.EXTRA_CONFIRM_PROVISIONAL_ENTRY_ID, entryId)
+        }
+        val requestCode = ((entryId.toInt() and 0x0FFF) shl 4) + 13
         return PendingIntent.getActivity(
             context,
             requestCode,

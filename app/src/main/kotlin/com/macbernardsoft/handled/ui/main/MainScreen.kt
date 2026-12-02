@@ -1,5 +1,9 @@
 package com.macbernardsoft.handled.ui.main
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -30,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -105,6 +110,25 @@ fun MainScreen(
             HandledPermissionInspector.inspect(context, onboardingPrefs.getSkippedPermissions()),
         )
     }
+
+    val calendarPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        snapshot = HandledPermissionInspector.inspect(context, onboardingPrefs.getSkippedPermissions())
+        if (granted) {
+            val app = context.applicationContext as? HandledApplication
+            app?.calendarObserver?.registerIfPermitted()
+            scope.launch(Dispatchers.IO) {
+                CalendarSyncRepository.syncReadOnly(context)
+                SurfaceRefreshReceiver.sendBroadcast(context)
+            }
+        }
+    }
+
+    val hasCalendarPermission = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.READ_CALENDAR,
+    ) == PackageManager.PERMISSION_GRANTED
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         snapshot = HandledPermissionInspector.inspect(context, onboardingPrefs.getSkippedPermissions())
@@ -251,6 +275,11 @@ fun MainScreen(
                             logByEntryId = logByEntryId,
                             isDegraded = snapshot.isDegraded,
                             missingPermissionsCount = snapshot.missingCount,
+                            hasCalendarPermission = hasCalendarPermission,
+                            totalCachedCalendarCount = calendarEvents.size,
+                            onRequestCalendarPermission = {
+                                calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
+                            },
                             onOpenDiagnostics = { onItemClick(Diagnostics) },
                             onOpenReviewTab = { selectedTab = 1 },
                             onMarkDone = { entry ->
@@ -387,6 +416,11 @@ fun MainScreen(
                             onOpenDiagnostics = { onItemClick(Diagnostics) },
                             onOpenDebugSignals = { onItemClick(DebugSignals) },
                             onTriggerBriefingNow = { DailyBriefingScheduler.triggerNow(context) },
+                            onExplicitResetLocalData = {
+                                scope.launch(Dispatchers.IO) {
+                                    HandledDatabase.resetLocalDatabaseExplicitly(context)
+                                }
+                            },
                         )
                     }
                 }

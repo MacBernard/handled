@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,7 +33,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.macbernardsoft.handled.data.ContactEntity
+import com.macbernardsoft.handled.data.HandledDatabase
 import com.macbernardsoft.handled.data.OnboardingPreferences
+import com.macbernardsoft.handled.schedule.CalendarSyncRepository
+import com.macbernardsoft.handled.schedule.SurfaceRefreshReceiver
 import com.macbernardsoft.handled.signals.HandledPermission
 import com.macbernardsoft.handled.signals.HandledPermissionInspector
 import com.macbernardsoft.handled.signals.PRIVACY_PROMISE_VERBATIM
@@ -45,6 +51,9 @@ import com.macbernardsoft.handled.ui.components.HandledSecondaryButton
 import com.macbernardsoft.handled.ui.theme.ConfidenceHighDot
 import com.macbernardsoft.handled.ui.theme.ConfidenceLowDot
 import com.macbernardsoft.handled.ui.theme.FlagshipError
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -54,7 +63,21 @@ fun DiagnosticsScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val preferences = remember(context) { OnboardingPreferences(context) }
+    val db = remember(context) { HandledDatabase.tryGetInstance(context) }
+
+    val selfCountTotal by remember(db) {
+        db?.capturedSignalDao()?.observeSelfCount()
+    }?.collectAsStateWithLifecycle(initialValue = 0) ?: remember { mutableStateOf(0) }
+    val selfCountsByApp by remember(db) {
+        db?.capturedSignalDao()?.observeSelfCountsByPackage()
+    }?.collectAsStateWithLifecycle(initialValue = emptyList()) ?: remember { mutableStateOf(emptyList()) }
+    val cachedCalendarEvents by remember(db) {
+        db?.calendarEventDao()?.observeFrom(0L)
+    }?.collectAsStateWithLifecycle(initialValue = emptyList()) ?: remember { mutableStateOf(emptyList()) }
+
+    var lastCalendarSyncNote by remember { mutableStateOf<String?>(null) }
 
     var snapshot by remember {
         mutableStateOf(
@@ -174,6 +197,103 @@ fun DiagnosticsScreen(
                         }
                     },
                 )
+            }
+
+            // Prompt H4 #4: Calendar sync diagnostics section
+            HandledCard {
+                val calGranted = snapshot.diagnostics.any {
+                    it.permission == HandledPermission.READ_CALENDAR && it.isGranted
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Calendar sync (read-only)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    HandledChip(
+                        text = if (calGranted) "${cachedCalendarEvents.size} cached" else "Permission needed",
+                        dotColor = if (calGranted) ConfidenceHighDot else FlagshipError,
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = if (!calGranted) {
+                        "READ_CALENDAR is not granted yet, so device calendar events cannot be merged into Home."
+                    } else if (cachedCalendarEvents.isEmpty()) {
+                        "Calendar permission is granted, and 0 events were found in the next 14 days across visible device calendars."
+                    } else {
+                        "${cachedCalendarEvents.size} event(s) cached in SQLCipher from device calendars (14-day window)."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!lastCalendarSyncNote.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = lastCalendarSyncNote.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                HandledSecondaryButton(
+                    text = "Sync calendar now",
+                    onClick = {
+                        scope.launch {
+                            val synced = withContext(Dispatchers.IO) {
+                                val count = CalendarSyncRepository.syncReadOnly(context)
+                                SurfaceRefreshReceiver.sendBroadcast(context)
+                                count
+                            }
+                            lastCalendarSyncNote = "Synced $synced event(s) from CalendarContract."
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            // Prompt H1 #4: Self-captured outgoing signal counts per app
+            HandledCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Self-captured messages (H1)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    HandledChip(
+                        text = "$selfCountTotal total",
+                        dotColor = if (selfCountTotal > 0) ConfidenceHighDot else ConfidenceLowDot,
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                if (selfCountsByApp.isEmpty()) {
+                    Text(
+                        text = "No self-sent commitments captured yet. Handled detects self-messages inside MessagingStyle/ConversationStyle notifications (e.g. group chats) plus outgoing SMS when enabled.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    selfCountsByApp.forEach { row ->
+                        val label = if (row.packageName == "sms.sent.observer") {
+                            "Outgoing SMS"
+                        } else {
+                            ContactEntity.appLabelForPackage(row.packageName)
+                        }
+                        Text(
+                            text = "• $label (${row.packageName}): ${row.count}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
             }
 
             HandledCard {

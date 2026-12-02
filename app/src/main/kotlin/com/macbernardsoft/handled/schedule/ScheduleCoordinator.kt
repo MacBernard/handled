@@ -34,8 +34,19 @@ class ScheduleCoordinator(
                 }
             }
             ScheduledEntryEntity.STATUS_PROVISIONAL -> {
-                // Below 0.80 gets the existing confirmation card first.
-                notifier.showProvisionalQuestion(entry)
+                // Prompt H2: Instant heads-up confirmation banner (posted at most once per entry).
+                if (!entry.headsUpPosted) {
+                    CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                        val fresh = database.scheduledEntryDao().getById(entry.id) ?: entry
+                        if (!fresh.headsUpPosted && fresh.status == ScheduledEntryEntity.STATUS_PROVISIONAL) {
+                            database.scheduledEntryDao().markHeadsUpPosted(fresh.id)
+                            val signalText = fresh.sourceSignalId?.let { sid ->
+                                database.capturedSignalDao().getById(sid)?.text
+                            }
+                            notifier.showProvisionalQuestion(fresh, signalSummary = signalText)
+                        }
+                    }
+                }
             }
         }
         refreshAllSurfaces()

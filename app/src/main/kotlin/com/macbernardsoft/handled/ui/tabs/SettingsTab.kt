@@ -4,7 +4,11 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,14 +17,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,6 +38,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -40,8 +50,10 @@ import com.macbernardsoft.handled.data.HandledSettings
 import com.macbernardsoft.handled.ui.components.HandledCard
 import com.macbernardsoft.handled.ui.components.HandledPrimaryButton
 import com.macbernardsoft.handled.ui.components.HandledSecondaryButton
+import com.macbernardsoft.handled.ui.theme.FlagshipError
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsTab(
     settings: HandledSettings,
@@ -57,12 +69,14 @@ fun SettingsTab(
     onOpenDiagnostics: () -> Unit,
     onOpenDebugSignals: () -> Unit,
     onTriggerBriefingNow: () -> Unit,
+    onExplicitResetLocalData: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     var newPackageInput by remember { mutableStateOf("") }
     var newLabelInput by remember { mutableStateOf("") }
     var showSmsRationaleDialog by remember { mutableStateOf(false) }
+    var showResetConfirmDialog by remember { mutableStateOf(false) }
 
     val smsPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -96,37 +110,52 @@ fun SettingsTab(
                     color = MaterialTheme.colorScheme.primary,
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = String.format(Locale.US, "Provisional threshold: %.2f", settings.provisionalThreshold),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Slider(
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Provisional threshold",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = String.format(Locale.US, "%.2f", settings.provisionalThreshold),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                ClassicThresholdSlider(
                     value = settings.provisionalThreshold,
                     onValueChange = onProvisionalThresholdChange,
                     valueRange = 0.15f..0.75f,
                     steps = 11,
-                    colors = SliderDefaults.colors(
-                        thumbColor = MaterialTheme.colorScheme.primary,
-                        activeTrackColor = MaterialTheme.colorScheme.primary,
-                    ),
                 )
 
-                Text(
-                    text = String.format(Locale.US, "Auto-confirm threshold: %.2f", settings.autoConfirmThreshold),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Slider(
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Auto-confirm threshold",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = String.format(Locale.US, "%.2f", settings.autoConfirmThreshold),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                ClassicThresholdSlider(
                     value = settings.autoConfirmThreshold,
                     onValueChange = onAutoConfirmThresholdChange,
                     valueRange = 0.50f..0.95f,
                     steps = 8,
-                    colors = SliderDefaults.colors(
-                        thumbColor = MaterialTheme.colorScheme.primary,
-                        activeTrackColor = MaterialTheme.colorScheme.primary,
-                    ),
                 )
             }
         }
@@ -140,12 +169,13 @@ fun SettingsTab(
                 )
                 Spacer(modifier = Modifier.height(12.dp))
 
+                // Prompt H2: updated copy explaining instant pop-up over any app and on lock screen
                 SettingsToggleRow(
                     title = "Ask before scheduling",
                     subtitle = if (settings.askBeforeScheduling) {
-                        "On (default): ambiguous items send a one-tap Yes/Change/Dismiss prompt."
+                        "On (default): ambiguous items arrive as an instant heads-up pop-up over any app and on the lock screen (Yes, schedule / Change / Dismiss), not only inside Handled."
                     } else {
-                        "Silent mode: items above the provisional threshold schedule silently."
+                        "Silent mode: items above the provisional threshold schedule silently without a pop-up."
                     },
                     checked = settings.askBeforeScheduling,
                     onCheckedChange = onAskBeforeSchedulingChange,
@@ -168,8 +198,8 @@ fun SettingsTab(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     SettingsToggleRow(
-                        title = "Full SMS inbox ingestion (sideload build)",
-                        subtitle = "Optional READ_SMS content observer for complete SMS bodies on-device. Disabled in Google Play builds (Play restricts READ_SMS to the default SMS handler).",
+                        title = "Full SMS capture — inbox + outgoing sent (sideload)",
+                        subtitle = "Optional READ_SMS observer for incoming AND your own outgoing sent SMS bodies on-device. Disabled in Google Play builds (Play restricts READ_SMS to the default SMS handler).",
                         checked = settings.smsIngestionEnabled,
                         onCheckedChange = { wantEnabled ->
                             if (!wantEnabled) {
@@ -205,13 +235,19 @@ fun SettingsTab(
         item(key = "preview_tip_card") {
             HandledCard {
                 Text(
-                    text = "Tip for full message capture",
+                    text = "Message & self-message coverage",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Allow full notification previews (not silent or minimized) for WhatsApp, Telegram, Messenger, Google Messages, and Signal so Android delivers full message bodies to Handled on-device.",
+                    text = "Allow full notification previews (not silent or minimized) for WhatsApp, Telegram, Messenger, Google Messages, and Signal so Android delivers full message bodies on-device.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Outgoing self-messages: Handled captures your own commitments (+0.10 confidence boost) in every app that surfaces self-messages in notifications (most do in group chats) plus all outgoing SMS when enabled. Apps that never post your own outgoing messages as notifications cannot be read by any sanctioned Android route.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -281,7 +317,7 @@ fun SettingsTab(
         item(key = "tools_card") {
             HandledCard {
                 Text(
-                    text = "Diagnostics & utilities",
+                    text = "Diagnostics & storage",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -293,7 +329,7 @@ fun SettingsTab(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 HandledSecondaryButton(
-                    text = "Permission Diagnostics",
+                    text = "Permission, Calendar & Self-Capture Diagnostics",
                     onClick = onOpenDiagnostics,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -303,6 +339,15 @@ fun SettingsTab(
                     onClick = onOpenDebugSignals,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(modifier = Modifier.height(8.dp))
+                TextButton(
+                    onClick = { showResetConfirmDialog = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Reset all local Handled data…", color = FlagshipError)
+                }
             }
         }
     }
@@ -310,10 +355,11 @@ fun SettingsTab(
     if (showSmsRationaleDialog) {
         AlertDialog(
             onDismissRequest = { showSmsRationaleDialog = false },
-            title = { Text("Allow SMS inbox access?") },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            title = { Text("Allow SMS inbox & sent access?") },
             text = {
                 Text(
-                    "Handled can read incoming SMS bodies strictly on-device so commitments in text messages aren't truncated by notification previews. Nothing ever leaves this phone. Note: this optional toggle is available only in sideloaded builds because Google Play restricts READ_SMS to the default SMS app.",
+                    "Handled can read incoming and outgoing sent SMS bodies strictly on-device so commitments in text messages aren't truncated or missed. Nothing ever leaves this phone. Note: this optional toggle is available only in sideloaded builds because Google Play restricts READ_SMS to the default SMS app.",
                 )
             },
             confirmButton = {
@@ -333,6 +379,112 @@ fun SettingsTab(
             },
         )
     }
+
+    if (showResetConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetConfirmDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            title = { Text("Reset all local data?") },
+            text = {
+                Text(
+                    "This permanently deletes your local encrypted schedule, captured signals, expenses, contacts, and travel itineraries. Handled never wipes data on app updates — only when you explicitly confirm here.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showResetConfirmDialog = false
+                        onExplicitResetLocalData()
+                    },
+                ) {
+                    Text("Reset data", color = FlagshipError)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetConfirmDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+}
+
+/**
+ * Prompt H4: Classic draggable Material 3 slider with a clearly recognizable circular thumb
+ * and tick marks retained (replacing the segmented vertical-divider bar look).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ClassicThresholdSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+    steps: Int,
+) {
+    val activeColor = MaterialTheme.colorScheme.primary
+    val inactiveColor = MaterialTheme.colorScheme.outlineVariant
+    val tickActiveColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.65f)
+    val tickInactiveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+    val thumbBorderColor = MaterialTheme.colorScheme.surfaceContainer
+
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        valueRange = valueRange,
+        steps = steps,
+        thumb = {
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(activeColor)
+                    .border(2.dp, thumbBorderColor, CircleShape),
+            )
+        },
+        track = { sliderState: SliderState ->
+            val rangeSpan = (sliderState.valueRange.endInclusive - sliderState.valueRange.start).coerceAtLeast(0.0001f)
+            val fraction = ((sliderState.value - sliderState.valueRange.start) / rangeSpan).coerceIn(0f, 1f)
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(20.dp),
+            ) {
+                val y = size.height / 2f
+                val stroke = 4.dp.toPx()
+                val startX = 4.dp.toPx()
+                val endX = size.width - 4.dp.toPx()
+                val activeEndX = startX + (endX - startX) * fraction
+
+                // Inactive track
+                drawLine(
+                    color = inactiveColor,
+                    start = Offset(startX, y),
+                    end = Offset(endX, y),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
+                )
+                // Active track
+                drawLine(
+                    color = activeColor,
+                    start = Offset(startX, y),
+                    end = Offset(activeEndX, y),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
+                )
+                // Tick marks retained
+                val tickCount = steps + 2
+                for (i in 0 until tickCount) {
+                    val t = i.toFloat() / (tickCount - 1).coerceAtLeast(1)
+                    val tx = startX + (endX - startX) * t
+                    drawCircle(
+                        color = if (t <= fraction) tickActiveColor else tickInactiveColor,
+                        radius = 1.6.dp.toPx(),
+                        center = Offset(tx, y),
+                    )
+                }
+            }
+        },
+    )
 }
 
 @Composable

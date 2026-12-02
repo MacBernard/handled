@@ -45,4 +45,23 @@ interface CapturedSignalDao {
 
     @Query("SELECT COUNT(*) FROM captured_signals")
     fun observeCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM captured_signals WHERE is_self = 1")
+    fun observeSelfCount(): Flow<Int>
+
+    @Query(
+        """
+        SELECT `package` AS packageName, COUNT(*) AS count
+        FROM captured_signals
+        WHERE is_self = 1
+        GROUP BY `package`
+        ORDER BY count DESC
+        """,
+    )
+    fun observeSelfCountsByPackage(): Flow<List<SelfSignalCountRow>>
 }
+
+data class SelfSignalCountRow(
+    val packageName: String,
+    val count: Int,
+)

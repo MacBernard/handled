@@ -28,6 +28,7 @@ data class ScheduledEntryEntity(
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long = createdAt,
     @ColumnInfo(name = "is_manual_capture") val isManualCapture: Boolean = false,
+    @ColumnInfo(name = "heads_up_posted") val headsUpPosted: Boolean = false,
 ) {
     companion object {
         const val STATUS_CONFIRMED = "CONFIRMED"

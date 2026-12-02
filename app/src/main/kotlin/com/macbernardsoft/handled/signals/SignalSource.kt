@@ -6,6 +6,7 @@ package com.macbernardsoft.handled.signals
 enum class SignalSource {
     NOTIFICATION,
     SMS,
+    SELF,
     SOURCE_USER_CALENDAR,
     MANUAL,
     CALENDAR,

@@ -9,7 +9,8 @@ import android.net.Uri
 import com.macbernardsoft.handled.R
 
 object HandledNotificationChannels {
-    const val CHANNEL_PROVISIONAL = "handled_provisional_v1"
+    const val CHANNEL_PROVISIONAL = "handled_confirmation_prompts_v2"
+    private const val LEGACY_CHANNEL_PROVISIONAL_V1 = "handled_provisional_v1"
     const val CHANNEL_HEADS_UP = "handled_heads_up_v1"
     const val CHANNEL_FULL_ALARM = "handled_full_alarm_v1"
     const val CHANNEL_BRIEFING = "handled_daily_briefing_v1"
@@ -24,6 +25,7 @@ object HandledNotificationChannels {
         // Remove legacy silent channels (Android 12/13+ demotes sound=null channels to importance=2 and hides them on lock screens).
         runCatching { manager.deleteNotificationChannel(LEGACY_CHANNEL_LOCKSCREEN_TODAY_V1) }
         runCatching { manager.deleteNotificationChannel(LEGACY_CHANNEL_LOCKSCREEN_TODAY_V2) }
+        runCatching { manager.deleteNotificationChannel(LEGACY_CHANNEL_PROVISIONAL_V1) }
 
         val silentAudioUri = Uri.parse("android.resource://${context.packageName}/${R.raw.handled_silence}")
         val silentAudioAttrs = AudioAttributes.Builder()
@@ -33,10 +35,12 @@ object HandledNotificationChannels {
         val channels = listOf(
             NotificationChannel(
                 CHANNEL_PROVISIONAL,
-                "One-tap confirmations",
+                "Confirmation prompts",
                 NotificationManager.IMPORTANCE_HIGH,
             ).apply {
-                description = "Quick Yes / Change / Dismiss questions for ambiguous commitments."
+                description = "Instant heads-up Yes / Change / Dismiss confirmation prompts over any app and on the lock screen."
+                enableVibration(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             },
             NotificationChannel(
                 CHANNEL_HEADS_UP,

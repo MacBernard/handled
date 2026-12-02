@@ -11,6 +11,7 @@ data class SignalInput(
     val text: String,
     val postedAt: Long,
     val isGroup: Boolean,
+    val isSelf: Boolean = false,
 )
 
 /**

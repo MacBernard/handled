@@ -107,6 +107,9 @@ interface ScheduledEntryDao {
     @Query("UPDATE scheduled_entries SET reminder_state = :reminderState, updated_at = :updatedAt WHERE id = :id")
     suspend fun updateReminderState(id: Long, reminderState: String, updatedAt: Long)
 
+    @Query("UPDATE scheduled_entries SET heads_up_posted = 1 WHERE id = :id")
+    suspend fun markHeadsUpPosted(id: Long)
+
     @Query(
         """
         UPDATE scheduled_entries

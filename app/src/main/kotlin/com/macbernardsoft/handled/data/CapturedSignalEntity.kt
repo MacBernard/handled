@@ -21,4 +21,5 @@ data class CapturedSignalEntity(
     @ColumnInfo(name = "posted_at") val postedAt: Long,
     @ColumnInfo(name = "is_group") val isGroup: Boolean,
     @ColumnInfo(name = "processed") val processed: Boolean = false,
+    @ColumnInfo(name = "is_self") val isSelf: Boolean = false,
 )

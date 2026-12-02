@@ -64,6 +64,8 @@ fun MainNavigation(
     onClearPendingConflict: () -> Unit = {},
     pendingDetailEntryId: Long? = null,
     onClearPendingDetail: () -> Unit = {},
+    pendingConfirmProvisionalEntryId: Long? = null,
+    onClearPendingConfirmProvisional: () -> Unit = {},
     openQuickCapture: Boolean = false,
     onClearQuickCapture: () -> Unit = {},
     openRecordsDigest: Boolean = false,
@@ -87,6 +89,7 @@ fun MainNavigation(
     var activeDraftSeed by remember { mutableStateOf<OutboundDraftSeed?>(null) }
     var activeTravelSheet by remember { mutableStateOf<Pair<TravelItineraryEntity, TravelSheetTab>?>(null) }
     var entryDetail by remember { mutableStateOf<ScheduledEntryEntity?>(null) }
+    var provisionalConfirmEntry by remember { mutableStateOf<ScheduledEntryEntity?>(null) }
     var showQuickCaptureDialog by remember { mutableStateOf(false) }
     var quickCaptureReceiptMode by remember { mutableStateOf(false) }
     var lastExportStatus by remember { mutableStateOf<String?>(null) }
@@ -136,6 +139,15 @@ fun MainNavigation(
                 db.scheduledEntryDao().getById(pendingDetailEntryId)
             }
             onClearPendingDetail()
+        }
+    }
+
+    LaunchedEffect(pendingConfirmProvisionalEntryId) {
+        if (pendingConfirmProvisionalEntryId != null && pendingConfirmProvisionalEntryId > 0L) {
+            provisionalConfirmEntry = withContext(Dispatchers.IO) {
+                db.scheduledEntryDao().getById(pendingConfirmProvisionalEntryId)
+            }
+            onClearPendingConfirmProvisional()
         }
     }
 
@@ -344,6 +356,57 @@ fun MainNavigation(
                         chosenOption = ConflictOption.SNOOZE_IGNORE,
                         aiRecommendation = advice.recommendedOption,
                     )
+                }
+            },
+        )
+    }
+
+    val confirmProvisional = provisionalConfirmEntry
+    if (confirmProvisional != null) {
+        AlertDialog(
+            onDismissRequest = { provisionalConfirmEntry = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            title = { Text("Confirm: ${confirmProvisional.title}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "${confirmProvisional.person} · ${HandledNotifier.formatHumanTime(confirmProvisional.scheduledFor)}",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = "Confirm to schedule reminders, Change to pick another time, or Dismiss to veto.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(
+                        onClick = {
+                            provisionalConfirmEntry = null
+                            entryBeingEdited = confirmProvisional
+                        },
+                    ) {
+                        Text("Change time")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        provisionalConfirmEntry = null
+                        scope.launch(Dispatchers.IO) { coordinator.confirmEntry(confirmProvisional.id) }
+                    },
+                ) {
+                    Text("Yes, schedule")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        provisionalConfirmEntry = null
+                        scope.launch(Dispatchers.IO) { coordinator.dismissAndVeto(confirmProvisional.id) }
+                    },
+                ) {
+                    Text("Dismiss")
                 }
             },
         )

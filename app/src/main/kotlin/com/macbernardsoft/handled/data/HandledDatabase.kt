@@ -8,7 +8,12 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 /**
  * Local encrypted Room database backed by SQLCipher.
- * Key is generated on first launch by [DatabaseKeyManager] and stored in app-private storage.
+ *
+ * Prompt H3 invariants:
+ * - ZERO fallbackToDestructiveMigration: every schema upgrade uses real non-destructive Migrations.
+ * - Passphrase is persisted via Android Keystore in [DatabaseKeyManager] and is NEVER regenerated
+ *   while an existing database file is present.
+ * - Database file is never deleted or recreated outside an explicit user action in Settings.
  */
 @Database(
     entities = [
@@ -25,7 +30,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         TravelLegEntity::class,
         TravelChecklistItemEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 abstract class HandledDatabase : RoomDatabase() {
@@ -46,12 +51,31 @@ abstract class HandledDatabase : RoomDatabase() {
         @Volatile
         private var instance: HandledDatabase? = null
 
+        @Volatile
+        var keyLostMessage: String? = null
+            private set
+
         fun getInstance(context: Context): HandledDatabase {
             return instance ?: synchronized(this) {
-                instance ?: create(
-                    context = context.applicationContext,
-                    passphrase = DatabaseKeyManager(context.applicationContext).getOrCreatePassphrase(),
-                ).also { instance = it }
+                instance ?: try {
+                    val passphrase = DatabaseKeyManager(context.applicationContext).getOrCreatePassphrase()
+                    keyLostMessage = null
+                    create(
+                        context = context.applicationContext,
+                        passphrase = passphrase,
+                    ).also { instance = it }
+                } catch (e: DatabaseKeyLostException) {
+                    keyLostMessage = e.message
+                    throw e
+                }
+            }
+        }
+
+        fun tryGetInstance(context: Context): HandledDatabase? {
+            return try {
+                getInstance(context)
+            } catch (_: DatabaseKeyLostException) {
+                null
             }
         }
 
@@ -64,8 +88,22 @@ abstract class HandledDatabase : RoomDatabase() {
                 DATABASE_NAME,
             )
                 .openHelperFactory(factory)
-                .fallbackToDestructiveMigration(dropAllTables = true)
+                .addMigrations(*HandledDatabaseMigrations.ALL_MIGRATIONS)
                 .build()
+        }
+
+        /**
+         * Explicit user-initiated wipe from Settings ONLY (Prompt H3 rule 5).
+         * Never invoked automatically during startup, migration, or key errors.
+         */
+        @Synchronized
+        fun resetLocalDatabaseExplicitly(context: Context) {
+            val appCtx = context.applicationContext
+            runCatching { instance?.close() }
+            instance = null
+            appCtx.deleteDatabase(DATABASE_NAME)
+            DatabaseKeyManager(appCtx).clearPassphraseForExplicitReset()
+            keyLostMessage = null
         }
     }
 }

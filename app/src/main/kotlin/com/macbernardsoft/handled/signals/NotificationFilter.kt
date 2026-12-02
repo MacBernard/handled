@@ -7,11 +7,12 @@ data class ConversationMessageInput(
     val sender: String?,
     val text: String,
     val timestamp: Long,
+    val isSelf: Boolean = false,
 )
 
 /**
  * Pure, framework-free snapshot of an incoming notification used by [NotificationFilter]
- * so full-body filtering, multi-message extraction, and attribution rules are JVM-testable.
+ * so full-body filtering, multi-message extraction, self-message detection, and attribution rules are JVM-testable.
  */
 data class RawNotificationInput(
     val packageName: String,
@@ -25,6 +26,7 @@ data class RawNotificationInput(
     val isSilent: Boolean,
     val title: String?,
     val subText: String? = null,
+    val selfDisplayName: String? = null,
     val conversationTitle: String?,
     val messagingPersonName: String?,
     val latestMessageSender: String?,
@@ -43,6 +45,7 @@ data class ParsedSignal(
     val text: String,
     val postedAt: Long,
     val isGroup: Boolean,
+    val isSelf: Boolean = false,
 )
 
 object NotificationFilter {
@@ -79,14 +82,19 @@ object NotificationFilter {
 
         if (nonEmptyStyleMessages.isNotEmpty()) {
             return nonEmptyStyleMessages.map { msg ->
-                val resolvedSender = resolveSender(
-                    latestMessageSender = msg.sender,
-                    messagingPersonName = input.messagingPersonName,
-                    title = rawTitle,
-                    conversationTitle = conversationTitle,
-                    subText = input.subText,
-                    isGroup = isGroup,
-                )
+                val msgIsSelf = msg.isSelf || isSelfSenderName(msg.sender, input.selfDisplayName)
+                val resolvedSender = if (msgIsSelf) {
+                    SELF_SENDER
+                } else {
+                    resolveSender(
+                        latestMessageSender = msg.sender,
+                        messagingPersonName = input.messagingPersonName,
+                        title = rawTitle,
+                        conversationTitle = conversationTitle,
+                        subText = input.subText,
+                        isGroup = isGroup,
+                    )
+                }
                 val resolvedTitle = when {
                     conversationTitle.isNotEmpty() -> conversationTitle
                     rawTitle.isNotEmpty() -> rawTitle
@@ -99,6 +107,7 @@ object NotificationFilter {
                     text = msg.text,
                     postedAt = if (msg.timestamp > 0L) msg.timestamp else input.postTime,
                     isGroup = isGroup,
+                    isSelf = msgIsSelf,
                 )
             }
         }
@@ -114,14 +123,21 @@ object NotificationFilter {
             .firstOrNull { it.isNotEmpty() }
             ?: return emptyList()
 
-        val resolvedSender = resolveSender(
-            latestMessageSender = input.latestMessageSender,
-            messagingPersonName = input.messagingPersonName,
-            title = rawTitle,
-            conversationTitle = conversationTitle,
-            subText = input.subText,
-            isGroup = isGroup,
-        )
+        val fallbackIsSelf = isSelfSenderName(input.latestMessageSender, input.selfDisplayName) ||
+            hasSelfTitlePrefix(rawTitle, input.selfDisplayName)
+
+        val resolvedSender = if (fallbackIsSelf) {
+            SELF_SENDER
+        } else {
+            resolveSender(
+                latestMessageSender = input.latestMessageSender,
+                messagingPersonName = input.messagingPersonName,
+                title = rawTitle,
+                conversationTitle = conversationTitle,
+                subText = input.subText,
+                isGroup = isGroup,
+            )
+        }
 
         val resolvedTitle = when {
             conversationTitle.isNotEmpty() -> conversationTitle
@@ -137,6 +153,7 @@ object NotificationFilter {
                 text = resolvedText,
                 postedAt = input.postTime,
                 isGroup = isGroup,
+                isSelf = fallbackIsSelf,
             ),
         )
     }
@@ -181,4 +198,33 @@ object NotificationFilter {
         val suffix = title.substringAfter(": ").trim()
         return prefix.isNotEmpty() && suffix.isNotEmpty()
     }
+
+    internal fun isSelfSenderName(sender: String?, selfDisplayName: String?): Boolean {
+        val clean = sender?.trim().orEmpty()
+        if (clean.isEmpty()) return false
+        if (clean.equals("you", ignoreCase = true) || clean.equals("me", ignoreCase = true) || clean.equals("self", ignoreCase = true)) {
+            return true
+        }
+        val selfName = selfDisplayName?.trim().orEmpty()
+        return selfName.isNotEmpty() && clean.equals(selfName, ignoreCase = true)
+    }
+
+    internal fun hasSelfTitlePrefix(title: String, selfDisplayName: String?): Boolean {
+        val clean = title.trim()
+        if (clean.startsWith("You:", ignoreCase = true) || clean.startsWith("Me:", ignoreCase = true)) {
+            return true
+        }
+        if (clean.endsWith(": You", ignoreCase = true) || clean.endsWith(": Me", ignoreCase = true)) {
+            return true
+        }
+        val selfName = selfDisplayName?.trim().orEmpty()
+        if (selfName.isNotEmpty()) {
+            if (clean.startsWith("$selfName:", ignoreCase = true) || clean.endsWith(": $selfName", ignoreCase = true)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    const val SELF_SENDER = "Self"
 }

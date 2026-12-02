@@ -103,6 +103,13 @@ class RuleBasedExtractor(
             reasons += "no commitment verb detected"
         }
 
+        // Prompt H1: self-authored commitments get a +0.10 bonus because plans the user writes themselves
+        // are almost always intentional.
+        if (signal.isSelf && (commitmentSignals.hasAny || parsedTime.hasExplicitDate || parsedTime.hasExplicitTime)) {
+            score += SELF_AUTHORED_CONFIDENCE_BONUS
+            reasons += "self-authored plan (+0.10)"
+        }
+
         val finalConfidence = score.coerceIn(0f, 1f)
         val action = summarizeAction(rawText, person)
 
@@ -332,6 +339,8 @@ class RuleBasedExtractor(
     }
 
     companion object {
+        const val SELF_AUTHORED_CONFIDENCE_BONUS = 0.10f
+
         private val OTP_REGEX = Regex(
             """\b(otp|verification code|security code|one[- ]time password|login code|2fa|passcode)\b|\bcode is \d{4,8}\b""",
         )

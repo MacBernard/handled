@@ -52,6 +52,9 @@ fun HomeTab(
     logByEntryId: Map<Long, ExtractionLogEntity>,
     isDegraded: Boolean,
     missingPermissionsCount: Int,
+    hasCalendarPermission: Boolean = true,
+    totalCachedCalendarCount: Int = calendarEvents.size,
+    onRequestCalendarPermission: () -> Unit = {},
     onOpenDiagnostics: () -> Unit,
     onOpenReviewTab: () -> Unit,
     onMarkDone: (ScheduledEntryEntity) -> Unit,
@@ -77,9 +80,14 @@ fun HomeTab(
                     "com.facebook.orca" -> "Messenger"
                     "org.thoughtcrime.securesms" -> "Signal"
                     "sms.inbox.observer" -> "SMS"
+                    "sms.sent.observer" -> "Outgoing SMS"
                     else -> pkg?.substringAfterLast('.')?.takeIf { it.isNotBlank() } ?: "Caught"
                 }
-                "${entry.person}, $appLabel"
+                if (entry.person.equals("Self", ignoreCase = true) && !entry.isManualCapture) {
+                    "Self · $appLabel"
+                } else {
+                    "${entry.person}, $appLabel"
+                }
             },
             travelItineraries = travelItineraries,
         )
@@ -173,11 +181,39 @@ fun HomeTab(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Handled watches allowed message notifications and reads your calendar on-device — zero typing required.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    if (!hasCalendarPermission) {
+                        // Prompt H4 #3: never claim calendar reading is active if READ_CALENDAR isn't granted
+                        Text(
+                            text = "Handled watches allowed message notifications on-device. Grant calendar access to merge your own calendar events here too.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        HandledPrimaryButton(
+                            text = "Allow calendar access",
+                            onClick = onRequestCalendarPermission,
+                        )
+                    } else {
+                        Text(
+                            text = "Handled watches allowed message notifications and reads your calendar on-device — zero typing required.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        // Prompt H4 #4: when calendar events exist (or permission granted) but merged list is empty, show Diagnostics hint
+                        if (totalCachedCalendarCount > 0 || calendarEvents.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "$totalCachedCalendarCount cached calendar event(s) exist on-device, but none fall in today's/upcoming sections. Inspect Calendar Sync in Diagnostics to see why.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            HandledSecondaryButton(
+                                text = "Open Calendar Sync Diagnostics",
+                                onClick = onOpenDiagnostics,
+                            )
+                        }
+                    }
                 }
             }
         } else {

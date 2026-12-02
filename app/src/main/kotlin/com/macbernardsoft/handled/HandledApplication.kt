@@ -45,8 +45,9 @@ class HandledApplication : Application() {
         smsInboxObserver.syncRegistration()
 
         applicationScope.launch {
-            database.allowedPackageDao().insertIgnore(AllowlistDefaults.buildInitialList(this@HandledApplication))
-            ContactDirectorySync.backfillFromSignals(database)
+            val db = HandledDatabase.tryGetInstance(this@HandledApplication) ?: return@launch
+            db.allowedPackageDao().insertIgnore(AllowlistDefaults.buildInitialList(this@HandledApplication))
+            ContactDirectorySync.backfillFromSignals(db)
             CalendarSyncRepository.syncReadOnly(this@HandledApplication)
             LockScreenTodayNotifier.refresh(this@HandledApplication)
             SurfaceRefreshReceiver.sendBroadcast(this@HandledApplication)

@@ -70,11 +70,22 @@ object CalendarSyncRepository {
 
                 while (cursor.moveToNext()) {
                     val isAllDay = allDayIdx >= 0 && cursor.getInt(allDayIdx) == 1
-                    if (isAllDay) continue
                     val eventId = if (idIdx >= 0) cursor.getLong(idIdx) else continue
-                    val start = if (beginIdx >= 0) cursor.getLong(beginIdx) else continue
-                    val end = if (endIdx >= 0) cursor.getLong(endIdx) else continue
-                    if (end <= start) continue
+                    val rawStart = if (beginIdx >= 0) cursor.getLong(beginIdx) else continue
+                    val rawEnd = if (endIdx >= 0) cursor.getLong(endIdx) else continue
+                    if (rawEnd <= rawStart) continue
+
+                    // All-day CalendarContract timestamps are midnight UTC; normalize to 9:00 AM local on that date.
+                    val (start, end) = if (isAllDay) {
+                        val utcDate = java.time.Instant.ofEpochMilli(rawStart)
+                            .atZone(java.time.ZoneOffset.UTC)
+                            .toLocalDate()
+                        val localStart = utcDate.atTime(9, 0).atZone(zone).toInstant().toEpochMilli()
+                        localStart to (localStart + 60L * 60_000L)
+                    } else {
+                        rawStart to rawEnd
+                    }
+
                     val title = if (titleIdx >= 0) {
                         cursor.getString(titleIdx).orEmpty().trim().ifEmpty { "Calendar event" }
                     } else {
@@ -95,7 +106,7 @@ object CalendarSyncRepository {
             }
         }
 
-        val db = HandledDatabase.getInstance(appContext)
+        val db = HandledDatabase.tryGetInstance(appContext) ?: return 0
         db.calendarEventDao().replaceWindow(fromMillis, toMillis, events)
         return events.size
     }

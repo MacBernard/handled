@@ -38,10 +38,11 @@ class SignalExtractionPipeline(
             id = signal.id,
             packageName = signal.packageName,
             title = signal.title,
-            sender = signal.sender,
+            sender = if (signal.isSelf) "Self" else signal.sender,
             text = signal.text,
             postedAt = signal.postedAt,
             isGroup = signal.isGroup,
+            isSelf = signal.isSelf,
         )
 
         val candidate = engine.extract(input, nowMillis = signal.postedAt)

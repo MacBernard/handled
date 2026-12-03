@@ -65,7 +65,8 @@ class HandledSignalListener : NotificationListenerService() {
             val signalDao = db.capturedSignalDao()
             val settingsStore = HandledSettingsStore(applicationContext)
             val coordinator = ScheduleCoordinator(applicationContext, database = db)
-            val pipeline = SignalExtractionPipeline(
+            val pipeline = SignalExtractionPipeline.createWithOnDeviceBrain(
+                context = applicationContext,
                 database = db,
                 settingsProvider = { settingsStore.current() },
                 onEntryCreated = { entry -> coordinator.onEntryCreated(entry) },

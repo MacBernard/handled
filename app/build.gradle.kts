@@ -125,4 +125,8 @@ dependencies {
 
   // Bundled 100% on-device OCR for receipt capture (Prompt G3); INTERNET stripped in manifest
   implementation(libs.mlkit.text.recognition)
+
+  // Prompt R1: On-device MediaPipe LLM Inference (Gemma 2 2B IT int4) + JSON parsing
+  implementation(libs.mediapipe.tasks.genai)
+  implementation(libs.kotlinx.serialization.json)
 }

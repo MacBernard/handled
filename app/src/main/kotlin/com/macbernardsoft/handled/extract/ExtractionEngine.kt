@@ -24,6 +24,7 @@ data class CommitmentCandidate(
     val sourceSignalId: Long,
     val confidence: Float,
     val reasoning: String,
+    val engineName: String = "rule_based_v1",
 ) {
     val clampedConfidence: Float
         get() = confidence.coerceIn(0f, 1f)

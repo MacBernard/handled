@@ -215,18 +215,19 @@ class RuleBasedExtractorTest {
     @Test
     fun sample24_onDeviceModelStub_respectsFeatureFlagAndFallback() = runTest {
         var flagEnabled = false
-        val stub = OnDeviceModelExtractor(
+        val modelExtractor = OnDeviceModelExtractor(
             isFeatureEnabled = { flagEnabled },
             modelFilePathProvider = { null },
             fallback = extractor,
         )
-        val disabledResult = stub.extract(signal(24, "David", "meeting at 5 tomorrow"), fixedNowMillis)
+        val disabledResult = modelExtractor.extract(signal(24, "David", "meeting at 5 tomorrow"), fixedNowMillis)
         assertEquals(AutonomyTier.AUTO_CONFIRM, config.classify(disabledResult.confidence))
+        assertEquals("rule_based_v1", disabledResult.engineName)
 
         flagEnabled = true
-        val stubWithFlag = stub.extract(signal(24, "David", "meeting at 5 tomorrow"), fixedNowMillis)
-        assertTrue(stubWithFlag.reasoning.contains("MediaPipe stub"))
-        assertEquals(AutonomyTier.AUTO_CONFIRM, config.classify(stubWithFlag.confidence))
+        val fallbackWithFlag = modelExtractor.extract(signal(24, "David", "meeting at 5 tomorrow"), fixedNowMillis)
+        assertEquals("rule_based_v1", fallbackWithFlag.engineName)
+        assertEquals(AutonomyTier.AUTO_CONFIRM, config.classify(fallbackWithFlag.confidence))
     }
 
     @Test

@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,10 +48,14 @@ import androidx.core.content.ContextCompat
 import com.macbernardsoft.handled.BuildConfig
 import com.macbernardsoft.handled.data.AllowedPackageEntity
 import com.macbernardsoft.handled.data.HandledSettings
+import com.macbernardsoft.handled.extract.GemmaModelManager
 import com.macbernardsoft.handled.ui.components.HandledCard
 import com.macbernardsoft.handled.ui.components.HandledPrimaryButton
 import com.macbernardsoft.handled.ui.components.HandledSecondaryButton
 import com.macbernardsoft.handled.ui.theme.FlagshipError
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -73,10 +78,43 @@ fun SettingsTab(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var newPackageInput by remember { mutableStateOf("") }
     var newLabelInput by remember { mutableStateOf("") }
     var showSmsRationaleDialog by remember { mutableStateOf(false) }
     var showResetConfirmDialog by remember { mutableStateOf(false) }
+
+    val ramCheck = remember(context) { GemmaModelManager.checkDeviceRam(context) }
+    var installedModel by remember(context) { mutableStateOf(GemmaModelManager.getInstalledModel(context)) }
+    var expectedShaInput by remember { mutableStateOf("") }
+    var modelStatusNote by remember { mutableStateOf(GemmaModelManager.getLastAutoDisableReason(context)) }
+    var isImportingModel by remember { mutableStateOf(false) }
+
+    val modelPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            isImportingModel = true
+            modelStatusNote = "Copying & verifying SHA-256 checksum on-device…"
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    GemmaModelManager.importAndVerifyModel(
+                        context = context,
+                        sourceUri = uri,
+                        expectedSha256Hex = expectedShaInput.takeIf { it.isNotBlank() },
+                    )
+                }
+                isImportingModel = false
+                if (res.success && res.installedModel != null) {
+                    installedModel = res.installedModel
+                    onUseOnDeviceModelChange(true)
+                    modelStatusNote = "Verified Gemma 2 2B IT (${res.installedModel.sizeBytes / (1024 * 1024)} MB, SHA-256 ${res.installedModel.sha256Hex.take(12)}…)."
+                } else {
+                    modelStatusNote = res.errorMessage ?: "Model import failed."
+                }
+            }
+        }
+    }
 
     val smsPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -224,11 +262,70 @@ fun SettingsTab(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 SettingsToggleRow(
-                    title = "On-device Gemma extractor (Phase 2 stub)",
-                    subtitle = "Feature flag for MediaPipe LLM Inference; safely falls back to RuleBasedExtractor.",
-                    checked = settings.useOnDeviceModel,
-                    onCheckedChange = onUseOnDeviceModelChange,
+                    title = "On-device Gemma 2 2B IT brain (R1)",
+                    subtitle = when {
+                        !ramCheck.eligible -> ramCheck.explanation
+                        installedModel != null -> "MediaPipe LLM Inference (${installedModel!!.sizeBytes / (1024 * 1024)} MB · SHA-256 ${installedModel!!.sha256Hex.take(10)}…). Dual-runs with rules; 5s timeout & auto-fallback."
+                        else -> "Import a Gemma 2 2B IT int4 .task/.bin model (~1.4 GB) below to activate MediaPipe on-device extraction."
+                    },
+                    checked = settings.useOnDeviceModel && installedModel != null,
+                    onCheckedChange = { want ->
+                        if (want && installedModel == null) {
+                            modelStatusNote = "Import a verified .task / .bin model file first."
+                        } else {
+                            onUseOnDeviceModelChange(want)
+                        }
+                    },
                 )
+                if (ramCheck.eligible) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = expectedShaInput,
+                        onValueChange = { expectedShaInput = it },
+                        label = { Text("Optional expected SHA-256 checksum") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        HandledSecondaryButton(
+                            text = if (isImportingModel) "Verifying…" else "Import .task/.bin",
+                            enabled = !isImportingModel,
+                            onClick = { modelPickerLauncher.launch(arrayOf("*/*")) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        HandledSecondaryButton(
+                            text = "Download page",
+                            enabled = !isImportingModel,
+                            onClick = { GemmaModelManager.openOfficialDownloadPage(context) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (installedModel != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        TextButton(
+                            onClick = {
+                                GemmaModelManager.deleteInstalledModel(context)
+                                installedModel = null
+                                onUseOnDeviceModelChange(false)
+                                modelStatusNote = "Removed local Gemma model; rules engine active."
+                            },
+                        ) {
+                            Text("Remove installed Gemma model", color = FlagshipError)
+                        }
+                    }
+                }
+                if (!modelStatusNote.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = modelStatusNote.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
         }
 

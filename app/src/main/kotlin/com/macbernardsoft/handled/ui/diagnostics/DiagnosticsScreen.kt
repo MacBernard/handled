@@ -36,7 +36,9 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.macbernardsoft.handled.data.ContactEntity
 import com.macbernardsoft.handled.data.HandledDatabase
+import com.macbernardsoft.handled.data.HandledSettingsStore
 import com.macbernardsoft.handled.data.OnboardingPreferences
+import com.macbernardsoft.handled.extract.GemmaModelManager
 import com.macbernardsoft.handled.schedule.CalendarSyncRepository
 import com.macbernardsoft.handled.schedule.SurfaceRefreshReceiver
 import com.macbernardsoft.handled.signals.HandledPermission
@@ -76,6 +78,12 @@ fun DiagnosticsScreen(
     val cachedCalendarEvents by remember(db) {
         db?.calendarEventDao()?.observeFrom(0L)
     }?.collectAsStateWithLifecycle(initialValue = emptyList()) ?: remember { mutableStateOf(emptyList()) }
+    val engineCounts by remember(db) {
+        db?.extractionLogDao()?.observeCountsByEngine()
+    }?.collectAsStateWithLifecycle(initialValue = emptyList()) ?: remember { mutableStateOf(emptyList()) }
+    val ramCheck = remember(context) { GemmaModelManager.checkDeviceRam(context) }
+    val installedGemma = remember(context) { GemmaModelManager.getInstalledModel(context) }
+    val gemmaEnabled = remember(context) { HandledSettingsStore(context).current().useOnDeviceModel }
 
     var lastCalendarSyncNote by remember { mutableStateOf<String?>(null) }
 
@@ -307,6 +315,63 @@ fun DiagnosticsScreen(
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+
+            // Prompt R1: Extraction brain breakdown (Gemma 2 2B IT vs RuleBasedExtractor)
+            HandledCard {
+                val activeBrain = if (gemmaEnabled && installedGemma != null) {
+                    "Gemma 2 2B IT + Rules"
+                } else {
+                    "RuleBasedExtractor"
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Extraction brain (R1)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    HandledChip(
+                        text = activeBrain,
+                        dotColor = if (installedGemma != null && gemmaEnabled) ConfidenceHighDot else ConfidenceLowDot,
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = ramCheck.explanation,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (installedGemma != null) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Installed: ${installedGemma.sizeBytes / (1024 * 1024)} MB · SHA-256 ${installedGemma.sha256Hex.take(12)}…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                val lastDisable = GemmaModelManager.getLastAutoDisableReason(context)
+                if (!lastDisable.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Last auto-disable: $lastDisable",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = FlagshipError,
+                    )
+                }
+                if (engineCounts.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    engineCounts.forEach { row ->
+                        Text(
+                            text = "• ${row.engineName}: ${row.count} extraction(s)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
             }
 
             // Prompt H1 #4: Self-captured outgoing signal counts per app

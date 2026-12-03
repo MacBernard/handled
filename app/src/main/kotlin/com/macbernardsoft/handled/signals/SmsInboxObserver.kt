@@ -147,7 +147,8 @@ class SmsInboxObserver(
         val signalDao = db.capturedSignalDao()
         val settingsStore = HandledSettingsStore(appContext)
         val coordinator = ScheduleCoordinator(appContext, database = db)
-        val pipeline = SignalExtractionPipeline(
+        val pipeline = SignalExtractionPipeline.createWithOnDeviceBrain(
+            context = appContext,
             database = db,
             settingsProvider = { settingsStore.current() },
             onEntryCreated = { entry -> coordinator.onEntryCreated(entry) },

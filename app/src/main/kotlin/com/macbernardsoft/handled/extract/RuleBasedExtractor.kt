@@ -183,6 +183,11 @@ class RuleBasedExtractor(
         var defaultTimeForDate: LocalTime = LocalTime.of(9, 0)
 
         when {
+            lower.contains("next week") -> {
+                date = now.toLocalDate().plusWeeks(1)
+                hasExplicitDate = true
+                matched += "next week"
+            }
             lower.contains("day after tomorrow") -> {
                 date = now.toLocalDate().plusDays(2)
                 hasExplicitDate = true
@@ -395,21 +400,21 @@ class RuleBasedExtractor(
         private val EXPLICIT_REMINDER_CUES = setOf("remind", "don't forget", "deadline")
 
         private val STRONG_COMMITMENT_PATTERNS: List<Pair<String, Regex>> = listOf(
-            "will" to Regex("""\b(i['’]ll|i will|we['’]ll|we will|will)\b"""),
-            "coming" to Regex("""\b(coming|come by|come over|stop by|drop by|be there)\b"""),
-            "meet" to Regex("""\b(meet|meeting|standup|sync|zoom|interview|appointment|session)\b"""),
+            "will" to Regex("""\b(i['’]ll|i will|we['’]ll|we will|will|i go|we go)\b"""),
+            "coming" to Regex("""\b(coming|come by|come over|stop by|drop by|be there|make we see)\b"""),
+            "meet" to Regex("""\b(meet|meeting|standup|sync|zoom|interview|appointment|session|don shift)\b"""),
             "send" to Regex("""\b(send|email|deliver|submit|share|forward)\b"""),
             "call" to Regex("""\b(call|ring|phone|facetime)\b"""),
-            "remind" to Regex("""\b(remind|reminder)\b"""),
+            "remind" to Regex("""\b(remind|reminder|abeg remind)\b"""),
             "don't forget" to Regex("""\b(don['’]t forget|remember to)\b"""),
-            "we should" to Regex("""\b(we should|let['’]s|let us)\b"""),
-            "deadline" to Regex("""\b(deadline|due|pay|transfer|pick up|drop off|flight|dentist|doctor|dinner|lunch|coffee)\b"""),
+            "we should" to Regex("""\b(we should|let['’]s|let us|make we)\b"""),
+            "deadline" to Regex("""\b(deadline|due|pay|payment|transfer|pick up|drop off|flight|dentist|doctor|dinner|lunch|coffee)\b"""),
         )
 
         private val SOFT_COMMITMENT_PATTERNS: List<Pair<String, Regex>> = listOf(
-            "can you" to Regex("""\b(can you|could you|please|need you to|make sure)\b"""),
-            "see you" to Regex("""\b(see you|catch up|check in|follow up|touch base)\b"""),
-            "scheduled" to Regex("""\b(scheduled|booked|confirmed|reserved|ready)\b"""),
+            "can you" to Regex("""\b(can you|could you|please|abeg|need you to|make sure)\b"""),
+            "see you" to Regex("""\b(see you|catch up|check in|check on|follow up|touch base)\b"""),
+            "scheduled" to Regex("""\b(scheduled|booked|confirmed|reserved|ready|shifted)\b"""),
         )
 
         private val RELATIVE_DURATION_REGEX = Regex("""\bin\s+(\d{1,2})\s+(hours?|hrs?|minutes?|mins?)\b""")

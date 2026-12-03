@@ -34,4 +34,19 @@ interface ExtractionLogDao {
 
     @Query("SELECT * FROM extraction_log WHERE outcome = 'VETOED' ORDER BY created_at DESC")
     suspend fun getVetoes(): List<ExtractionLogEntity>
+
+    @Query(
+        """
+        SELECT engine_name AS engineName, COUNT(*) AS count
+        FROM extraction_log
+        GROUP BY engine_name
+        ORDER BY count DESC
+        """,
+    )
+    fun observeCountsByEngine(): Flow<List<EngineCountRow>>
 }
+
+data class EngineCountRow(
+    val engineName: String,
+    val count: Int,
+)

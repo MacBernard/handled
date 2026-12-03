@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -33,6 +34,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.macbernardsoft.handled.data.OnboardingPreferences
+import com.macbernardsoft.handled.extract.DeviceRamCheck
+import com.macbernardsoft.handled.extract.GemmaModelManager
+import com.macbernardsoft.handled.extract.InstalledGemmaModel
 import com.macbernardsoft.handled.signals.ExactAlarmMode
 import com.macbernardsoft.handled.signals.HandledPermission
 import com.macbernardsoft.handled.signals.HandledPermissionInspector
@@ -46,12 +50,16 @@ import com.macbernardsoft.handled.ui.theme.ConfidenceHighDot
 import com.macbernardsoft.handled.ui.theme.ConfidenceLowDot
 import com.macbernardsoft.handled.ui.theme.FlagshipError
 import com.macbernardsoft.handled.ui.theme.WordmarkTextStyle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // Steps: 0 = Welcome, 1 = POST_NOTIFICATIONS, 2 = NOTIFICATION_LISTENER,
 // 3 = Battery Exemption (Prompt R2), 4 = READ_CALL_LOG, 5 = READ_CALENDAR,
-// 6 = SCHEDULE_EXACT_ALARM, 7 = Privacy Promise
-private const val TOTAL_STEPS = 8
+// 6 = SCHEDULE_EXACT_ALARM, 7 = Smarter on-device brain (Prompt R1), 8 = Privacy Promise
+private const val TOTAL_STEPS = 9
 private const val STEP_BATTERY_EXEMPTION = 3
+private const val STEP_ON_DEVICE_BRAIN = 7
 
 private fun permissionForOnboardingStep(step: Int): HandledPermission? = when (step) {
     1 -> HandledPermission.POST_NOTIFICATIONS
@@ -77,6 +85,7 @@ fun OnboardingScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val preferences = remember(context) { OnboardingPreferences(context) }
 
     var currentStep by rememberSaveable { mutableIntStateOf(0) }
@@ -87,8 +96,33 @@ fun OnboardingScreen(
     var batteryExempt by remember {
         mutableStateOf(HandledPermissionInspector.isBatteryOptimizationExempt(context))
     }
+    val ramCheck = remember(context) { GemmaModelManager.checkDeviceRam(context) }
+    var installedModel by remember(context) { mutableStateOf(GemmaModelManager.getInstalledModel(context)) }
+    var modelImportStatus by remember { mutableStateOf<String?>(null) }
+    var isImportingModel by remember { mutableStateOf(false) }
     var lastRequestedPermission by remember { mutableStateOf<HandledPermission?>(null) }
     var listenerNeedsConfirmation by rememberSaveable { mutableStateOf(false) }
+
+    val modelPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            isImportingModel = true
+            modelImportStatus = "Copying & verifying SHA-256 checksum on-device…"
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    GemmaModelManager.importAndVerifyModel(context, uri)
+                }
+                isImportingModel = false
+                if (res.success && res.installedModel != null) {
+                    installedModel = res.installedModel
+                    modelImportStatus = "Verified & installed (SHA-256: ${res.installedModel.sha256Hex.take(12)}…)."
+                } else {
+                    modelImportStatus = res.errorMessage ?: "Model import failed."
+                }
+            }
+        }
+    }
 
     fun refreshSnapshot() {
         val currentSkipped = preferences.getSkippedPermissions()
@@ -180,6 +214,12 @@ fun OnboardingScreen(
                 when {
                     currentStep == 0 -> WelcomeStepContent()
                     currentStep == STEP_BATTERY_EXEMPTION -> BatteryExemptionStepContent(isExempt = batteryExempt)
+                    currentStep == STEP_ON_DEVICE_BRAIN -> SmarterOnDeviceBrainStepContent(
+                        ramCheck = ramCheck,
+                        installedModel = installedModel,
+                        importStatus = modelImportStatus,
+                        isImporting = isImportingModel,
+                    )
                     stepPermission != null -> {
                         val diagnostic = snapshot.diagnosticFor(stepPermission)
                         PermissionStepContent(
@@ -232,6 +272,46 @@ fun OnboardingScreen(
                                 onClick = { currentStep += 1 },
                                 modifier = Modifier.fillMaxWidth(),
                             )
+                        }
+                    }
+                }
+                currentStep == STEP_ON_DEVICE_BRAIN -> {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (!ramCheck.eligible) {
+                            HandledPrimaryButton(
+                                text = "Continue with rules engine",
+                                onClick = { currentStep += 1 },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else if (installedModel != null) {
+                            HandledPrimaryButton(
+                                text = "Continue with Gemma 2 2B IT",
+                                onClick = { currentStep += 1 },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else {
+                            HandledPrimaryButton(
+                                text = if (isImportingModel) "Verifying model…" else "Import downloaded .task / .bin file",
+                                enabled = !isImportingModel,
+                                onClick = { modelPickerLauncher.launch(arrayOf("*/*")) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            HandledSecondaryButton(
+                                text = "Open official Gemma 2 2B download page",
+                                enabled = !isImportingModel,
+                                onClick = { GemmaModelManager.openOfficialDownloadPage(context) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            TextButton(
+                                onClick = { currentStep += 1 },
+                                enabled = !isImportingModel,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Skip for now (keep rules engine)", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }
@@ -489,6 +569,83 @@ private fun BatteryExemptionStepContent(isExempt: Boolean) {
         },
         isPositive = isExempt,
     )
+}
+
+@Composable
+private fun SmarterOnDeviceBrainStepContent(
+    ramCheck: DeviceRamCheck,
+    installedModel: InstalledGemmaModel?,
+    importStatus: String?,
+    isImporting: Boolean,
+) {
+    HandledChip(
+        text = when {
+            installedModel != null -> "On-device AI · Installed"
+            ramCheck.eligible -> "Optional upgrade · Eligible"
+            else -> "Rules engine active"
+        },
+        dotColor = if (installedModel != null || ramCheck.eligible) ConfidenceHighDot else ConfidenceLowDot,
+    )
+
+    Spacer(modifier = Modifier.height(16.dp))
+
+    Text(
+        text = "Smarter on-device brain",
+        style = MaterialTheme.typography.headlineLarge,
+        color = MaterialTheme.colorScheme.onSurface,
+    )
+
+    Spacer(modifier = Modifier.height(12.dp))
+
+    Text(
+        text = "Add ${GemmaModelManager.MODEL_NAME} so Handled understands casual scheduling and Nigerian phrasing completely offline.",
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
+    Spacer(modifier = Modifier.height(18.dp))
+
+    HandledCard {
+        Text(
+            text = "Model requirements",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "• Model size: ${GemmaModelManager.MODEL_SIZE_LABEL} (stored in app-private storage)\n• Memory needed: ${GemmaModelManager.MODEL_RAM_REQUIREMENT_LABEL}\n• Your device: ${ramCheck.totalDeviceRamMb} MB RAM, ${ramCheck.maxHeapMb} MB app heap",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "Handled itself has zero internet access. With your explicit consent, download the official Gemma 2 2B IT int4 .task/.bin file in your browser, then import it here so Handled verifies its SHA-256 checksum locally.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+
+    Spacer(modifier = Modifier.height(12.dp))
+
+    if (!ramCheck.eligible) {
+        StatusNoticeCard(
+            title = "Keeping fast rules engine",
+            body = ramCheck.explanation,
+            isPositive = false,
+        )
+    } else if (installedModel != null) {
+        StatusNoticeCard(
+            title = "Gemma 2 2B IT ready on-device",
+            body = "${installedModel.sizeBytes / (1024 * 1024)} MB verified · SHA-256 ${installedModel.sha256Hex.take(12)}…",
+            isPositive = true,
+        )
+    } else if (!importStatus.isNullOrBlank()) {
+        StatusNoticeCard(
+            title = if (isImporting) "Importing model…" else "Import status",
+            body = importStatus,
+            isPositive = isImporting,
+        )
+    }
 }
 
 @Composable

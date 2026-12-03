@@ -1,5 +1,6 @@
 package com.macbernardsoft.handled.extract
 
+import android.content.Context
 import com.macbernardsoft.handled.data.CapturedSignalEntity
 import com.macbernardsoft.handled.data.ExtractionLogEntity
 import com.macbernardsoft.handled.data.HandledDatabase
@@ -31,6 +32,34 @@ class SignalExtractionPipeline(
     ),
     private val onEntryCreated: (ScheduledEntryEntity) -> Unit = {},
 ) {
+    companion object {
+        private const val DEFAULT_UNSPECIFIED_DELAY_MS = 2 * 60 * 60 * 1000L // +2 hours fallback
+
+        fun createWithOnDeviceBrain(
+            context: Context,
+            database: HandledDatabase,
+            settingsProvider: () -> HandledSettings,
+            onEntryCreated: (ScheduledEntryEntity) -> Unit = {},
+        ): SignalExtractionPipeline {
+            val rules = RuleBasedExtractor()
+            val modelExtractor = OnDeviceModelExtractor.createDefault(
+                context = context,
+                isFeatureEnabled = { settingsProvider().useOnDeviceModel },
+                fallback = rules,
+            )
+            val router = ExtractionEngineRouter(
+                ruleBasedExtractor = rules,
+                onDeviceModelExtractor = modelExtractor,
+                configProvider = { settingsProvider().toExtractionConfig() },
+            )
+            return SignalExtractionPipeline(
+                database = database,
+                settingsProvider = settingsProvider,
+                engine = router,
+                onEntryCreated = onEntryCreated,
+            )
+        }
+    }
     suspend fun processSignal(signal: CapturedSignalEntity): ExtractionOutcome {
         val settings = settingsProvider()
         val config = settings.toExtractionConfig()
@@ -103,7 +132,7 @@ class SignalExtractionPipeline(
                 packageName = signal.packageName,
                 sender = signal.sender,
                 inputText = signal.text,
-                engineName = engine.engineName,
+                engineName = candidate.engineName,
                 candidatePerson = candidate.person,
                 candidateAction = candidate.action,
                 candidateDateTime = candidate.dateTime,
@@ -128,9 +157,5 @@ class SignalExtractionPipeline(
             scheduledEntry = createdEntry,
             logId = logId,
         )
-    }
-
-    companion object {
-        private const val DEFAULT_UNSPECIFIED_DELAY_MS = 2 * 60 * 60 * 1000L // +2 hours fallback
     }
 }

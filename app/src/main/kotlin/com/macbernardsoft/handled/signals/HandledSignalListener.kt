@@ -90,6 +90,7 @@ class HandledSignalListener : NotificationListenerService() {
                     isGroup = parsed.isGroup,
                     processed = false,
                     isSelf = parsed.isSelf,
+                    senderKey = parsed.senderKey,
                 )
                 val signalId = signalDao.insert(signalEntity)
                 if (!parsed.isSelf) {
@@ -155,6 +156,7 @@ class HandledSignalListener : NotificationListenerService() {
                 } else {
                     val msgPerson = msg.person
                     val msgPersonName = msgPerson?.name?.toString()
+                    val msgPersonKey = msgPerson?.key?.trim()?.takeIf { it.isNotEmpty() }
                     val isSelfMessage = msgPerson == null ||
                         (styleUser != null && msgPerson.key != null && msgPerson.key == styleUser.key) ||
                         NotificationFilter.isSelfSenderName(msgPersonName, selfDisplayName)
@@ -163,6 +165,7 @@ class HandledSignalListener : NotificationListenerService() {
                         text = body,
                         timestamp = if (msg.timestamp > 0L) msg.timestamp else sbn.postTime,
                         isSelf = isSelfMessage,
+                        senderKey = if (isSelfMessage) null else msgPersonKey,
                     )
                 }
             }
@@ -170,6 +173,7 @@ class HandledSignalListener : NotificationListenerService() {
 
         val lastMessage = allStyleMessages.lastOrNull()
         val messagingPersonName = extractPersonName(extras)
+        val messagingPersonKey = extractPersonKey(extras)
         val conversationTitle = messagingStyle?.conversationTitle?.toString()
             ?: extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()
         val isGroupConversation = messagingStyle?.isGroupConversation == true ||
@@ -194,7 +198,9 @@ class HandledSignalListener : NotificationListenerService() {
             selfDisplayName = selfDisplayName,
             conversationTitle = conversationTitle,
             messagingPersonName = messagingPersonName,
+            messagingPersonKey = messagingPersonKey,
             latestMessageSender = lastMessage?.sender,
+            latestMessageSenderKey = lastMessage?.senderKey,
             latestMessageText = lastMessage?.text,
             messagingMessages = allStyleMessages,
             bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString(),
@@ -216,6 +222,20 @@ class HandledSignalListener : NotificationListenerService() {
             if (!name.isNullOrEmpty()) return name
         }
         return extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.takeIf { it.isNotBlank() }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractPersonKey(extras: Bundle): String? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val person = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                extras.getParcelable(Notification.EXTRA_MESSAGING_PERSON, Person::class.java)
+            } else {
+                extras.getParcelable(Notification.EXTRA_MESSAGING_PERSON) as? Person
+            }
+            val key = person?.key?.trim()
+            if (!key.isNullOrEmpty()) return key
+        }
+        return null
     }
 
     companion object {

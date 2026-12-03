@@ -419,9 +419,9 @@ fun DiagnosticsScreen(
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = if (hasContactsPermission) {
-                        "Contacts lookup granted — WhatsApp and SMS deep links resolve contact names to numbers offline."
+                        "Contacts lookup granted — ${com.macbernardsoft.handled.comm.SourceDeepLinkResolver.CONTACTS_PERMISSION_RATIONALE}"
                     } else {
-                        "Contacts permission is optional. Grant it so WhatsApp and SMS deep links can resolve contact display names to phone numbers on-device."
+                        com.macbernardsoft.handled.comm.SourceDeepLinkResolver.CONTACTS_PERMISSION_RATIONALE
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

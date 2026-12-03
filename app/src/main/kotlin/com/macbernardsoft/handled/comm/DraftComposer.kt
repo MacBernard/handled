@@ -31,6 +31,7 @@ data class OutboundDraftSeed(
     val location: String? = null,
     val originalSignalText: String? = null,
     val sourcePackage: String? = null,
+    val senderKey: String? = null,
     val defaultChannel: DraftChannel = DraftChannel.REPLY,
 )
 

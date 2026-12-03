@@ -88,7 +88,11 @@ fun CommunicationDraftSheet(
         if (cleanBody.isEmpty()) return
 
         if (allowDirectSmsNow && isSmsRoute && SmsDirectSender.hasSendSmsPermission(context)) {
-            val resolved = SmsDirectSender.resolveSmsDestination(context, cleanRecipient.ifBlank { seed.person })
+            val resolved = SmsDirectSender.resolveSmsDestination(
+                context = context,
+                recipientOrSender = cleanRecipient.ifBlank { seed.person },
+                senderKey = seed.senderKey,
+            )
             if (resolved is PhoneResolutionResult.Resolved) {
                 val sendRes = SmsDirectSender.sendApprovedSms(context, resolved.rawNumber, cleanBody)
                 if (sendRes.success) {

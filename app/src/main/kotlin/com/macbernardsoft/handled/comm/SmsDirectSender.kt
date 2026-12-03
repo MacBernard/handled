@@ -39,9 +39,14 @@ object SmsDirectSender {
     fun resolveSmsDestination(
         context: Context,
         recipientOrSender: String?,
+        senderKey: String? = null,
     ): PhoneResolutionResult {
         val contacts = SourceDeepLinkLauncher.loadDeviceContacts(context.applicationContext)
-        return SourceDeepLinkResolver.resolvePhoneNumber(recipientOrSender, contacts)
+        return SourceDeepLinkResolver.resolvePhoneNumber(
+            senderIdentifier = recipientOrSender,
+            contacts = contacts,
+            senderKey = senderKey,
+        )
     }
 
     @Suppress("DEPRECATION")

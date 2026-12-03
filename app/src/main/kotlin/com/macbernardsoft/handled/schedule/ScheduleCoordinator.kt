@@ -346,6 +346,7 @@ class ScheduleCoordinator(
             sourcePackage = linkedSignal?.packageName ?: "manual",
             senderIdentifier = linkedSignal?.sender?.takeIf { it.isNotBlank() } ?: person.takeIf { it.isNotBlank() },
             sourceUri = null,
+            senderKey = linkedSignal?.senderKey,
         )
         val entryId = database.scheduledEntryDao().insert(entry)
         val saved = entry.copy(id = entryId)

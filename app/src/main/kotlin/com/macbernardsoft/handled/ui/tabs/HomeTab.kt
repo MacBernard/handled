@@ -1,5 +1,8 @@
 package com.macbernardsoft.handled.ui.tabs
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -12,11 +15,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -26,6 +34,7 @@ import com.macbernardsoft.handled.comm.DraftChannel
 import com.macbernardsoft.handled.comm.OutboundDraftSeed
 import com.macbernardsoft.handled.comm.SourceDeepLinkLauncher
 import com.macbernardsoft.handled.comm.SourceDeepLinkResolver
+import com.macbernardsoft.handled.comm.SourceDeepLinkSpec
 import com.macbernardsoft.handled.comm.SourceKind
 import com.macbernardsoft.handled.data.CalendarEventEntity
 import com.macbernardsoft.handled.data.ExtractionLogEntity
@@ -95,6 +104,81 @@ fun HomeTab(
                 }
             },
             travelItineraries = travelItineraries,
+        )
+    }
+
+    val context = LocalContext.current
+    var contactsPromptedThisSession by rememberSaveable { mutableStateOf(false) }
+    var pendingDeepLinkSpec by remember { mutableStateOf<SourceDeepLinkSpec?>(null) }
+    var showContactsRationale by remember { mutableStateOf(false) }
+
+    val contactsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { _ ->
+        val spec = pendingDeepLinkSpec
+        pendingDeepLinkSpec = null
+        if (spec != null) {
+            SourceDeepLinkLauncher.openSource(context, spec, approvedDraftText = null)
+        }
+    }
+
+    fun openSourceWithContactsCheck(spec: SourceDeepLinkSpec) {
+        val needsContactsFallback = spec.sourceKind == SourceKind.WHATSAPP || spec.sourceKind == SourceKind.SMS
+        if (needsContactsFallback &&
+            !SourceDeepLinkLauncher.hasContactsPermission(context) &&
+            !contactsPromptedThisSession
+        ) {
+            contactsPromptedThisSession = true
+            pendingDeepLinkSpec = spec
+            showContactsRationale = true
+        } else {
+            SourceDeepLinkLauncher.openSource(context, spec, approvedDraftText = null)
+        }
+    }
+
+    if (showContactsRationale) {
+        AlertDialog(
+            onDismissRequest = {
+                showContactsRationale = false
+                val spec = pendingDeepLinkSpec
+                pendingDeepLinkSpec = null
+                if (spec != null) {
+                    SourceDeepLinkLauncher.openSource(context, spec, approvedDraftText = null)
+                }
+            },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            title = { Text("Match senders to contacts") },
+            text = {
+                Text(
+                    text = SourceDeepLinkResolver.CONTACTS_PERMISSION_RATIONALE,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showContactsRationale = false
+                        contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                    },
+                ) {
+                    Text("Allow")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showContactsRationale = false
+                        val spec = pendingDeepLinkSpec
+                        pendingDeepLinkSpec = null
+                        if (spec != null) {
+                            SourceDeepLinkLauncher.openSource(context, spec, approvedDraftText = null)
+                        }
+                    },
+                ) {
+                    Text("Not now")
+                }
+            },
         )
     }
 
@@ -236,6 +320,7 @@ fun HomeTab(
                     UnifiedActivityCard(
                         item = item,
                         log = linkedLog,
+                        onOpenSource = { spec -> openSourceWithContactsCheck(spec) },
                         onMarkDone = linkedEntry?.let { e -> { onMarkDone(e) } },
                         onChangeTime = linkedEntry?.let { e -> { onChangeTime(e) } },
                         onCantMakeIt = linkedEntry?.let { e -> { onCantMakeIt(e) } },
@@ -259,6 +344,7 @@ fun HomeTab(
                                     location = item.location,
                                     originalSignalText = linkedLog?.inputText,
                                     sourcePackage = resolvedPkg,
+                                    senderKey = linkedEntry?.senderKey,
                                     defaultChannel = defaultCh,
                                 ),
                             )
@@ -286,6 +372,7 @@ fun HomeTab(
 private fun UnifiedActivityCard(
     item: UnifiedActivity,
     log: ExtractionLogEntity?,
+    onOpenSource: (SourceDeepLinkSpec) -> Unit,
     onMarkDone: (() -> Unit)?,
     onChangeTime: (() -> Unit)?,
     onCantMakeIt: (() -> Unit)?,
@@ -296,7 +383,6 @@ private fun UnifiedActivityCard(
     onTravelChecklist: () -> Unit,
     onTravelBook: () -> Unit,
 ) {
-    val context = LocalContext.current
     val timeLabel = remember(item.startMillis) {
         HandledNotifier.formatHumanTime(item.startMillis)
     }
@@ -308,12 +394,13 @@ private fun UnifiedActivityCard(
             entry = item.scheduledEntry,
             calendarEvent = item.calendarEvent,
             fallbackPackage = log?.packageName,
+            senderKey = item.scheduledEntry?.senderKey,
         )
     }
     val hasDeepLink = sourceSpec.sourceKind != SourceKind.MANUAL
     val openSourceAction: () -> Unit = {
         if (hasDeepLink) {
-            SourceDeepLinkLauncher.openSource(context, sourceSpec, approvedDraftText = null)
+            onOpenSource(sourceSpec)
         }
     }
 

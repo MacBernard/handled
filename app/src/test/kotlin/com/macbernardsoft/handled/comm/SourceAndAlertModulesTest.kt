@@ -3,8 +3,12 @@ package com.macbernardsoft.handled.comm
 import com.macbernardsoft.handled.data.ExtractionLogEntity
 import com.macbernardsoft.handled.data.ExtractionLogExporter
 import com.macbernardsoft.handled.data.PreActivityAlertMode
+import com.macbernardsoft.handled.data.ScheduledEntryEntity
 import com.macbernardsoft.handled.records.WeeklyDigestAnalyzer
 import com.macbernardsoft.handled.schedule.PreActivityAlarmPlanner
+import com.macbernardsoft.handled.signals.ConversationMessageInput
+import com.macbernardsoft.handled.signals.NotificationFilter
+import com.macbernardsoft.handled.signals.RawNotificationInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -45,10 +49,143 @@ class SourceAndAlertModulesTest {
         assertEquals("2348095551212", fuzzyRes.e164Digits)
         assertEquals("contact_normalized", fuzzyRes.source)
 
-        // 4. Unresolved sender name
-        val missing = SourceDeepLinkResolver.resolvePhoneNumber("Unknown Person", contacts)
+        // 4. Unresolved sender name + W1 neutral hint copy
+        val missing = SourceDeepLinkResolver.resolvePhoneNumber("Oga Heman", contacts)
         assertTrue(missing is PhoneResolutionResult.Unresolved)
-        assertEquals("Unknown Person", (missing as PhoneResolutionResult.Unresolved).senderName)
+        assertEquals("Oga Heman", (missing as PhoneResolutionResult.Unresolved).senderName)
+        assertEquals(
+            "Opened WhatsApp. Save Oga Heman in contacts with their number and Handled will open the chat directly next time.",
+            SourceDeepLinkResolver.buildUnresolvedWhatsAppHint("Oga Heman"),
+        )
+    }
+
+    @Test
+    fun w1SenderKeyExtractsJidAndPrefixedPhoneFormats() {
+        // WhatsApp JID format (`2348012345678@s.whatsapp.net`)
+        val jidRes = SourceDeepLinkResolver.resolvePhoneNumber(
+            senderIdentifier = "Oga Heman",
+            contacts = emptyList(),
+            senderKey = "2348012345678@s.whatsapp.net",
+        )
+        assertTrue(jidRes is PhoneResolutionResult.Resolved)
+        jidRes as PhoneResolutionResult.Resolved
+        assertEquals("2348012345678", jidRes.e164Digits)
+        assertEquals("sender_key", jidRes.source)
+
+        // `s:` prefixed E.164 format (`s:+2348091112222`)
+        val sColonRes = SourceDeepLinkResolver.resolvePhoneNumber(
+            senderIdentifier = "Oga Heman",
+            contacts = emptyList(),
+            senderKey = "s:+2348091112222",
+        )
+        assertTrue(sColonRes is PhoneResolutionResult.Resolved)
+        sColonRes as PhoneResolutionResult.Resolved
+        assertEquals("2348091112222", sColonRes.e164Digits)
+        assertEquals("sender_key", sColonRes.source)
+
+        // `s.` prefixed local Nigerian format (`s.08035556666`)
+        val sDotRes = SourceDeepLinkResolver.resolvePhoneNumber(
+            senderIdentifier = "Oga Heman",
+            contacts = emptyList(),
+            senderKey = "s.08035556666",
+        )
+        assertTrue(sDotRes is PhoneResolutionResult.Resolved)
+        sDotRes as PhoneResolutionResult.Resolved
+        assertEquals("2348035556666", sDotRes.e164Digits)
+        assertEquals("sender_key", sDotRes.source)
+    }
+
+    @Test
+    fun w1TokenMatchingRulesRespectAllTokensSinglePrefixAndThreeLetterMinimum() {
+        val contacts = listOf(
+            ContactPhoneRecord(displayName = "Heman Oga (Lagos)", phoneNumber = "+2348021110000"),
+            ContactPhoneRecord(displayName = "Alexander Obi", phoneNumber = "08039998888"),
+            ContactPhoneRecord(displayName = "Jo", phoneNumber = "08051112222"),
+        )
+
+        // Reordered multi-token match ("Oga Heman" -> "Heman Oga (Lagos)")
+        val reordered = SourceDeepLinkResolver.resolvePhoneNumber("Oga Heman", contacts)
+        assertTrue(reordered is PhoneResolutionResult.Resolved)
+        assertEquals("2348021110000", (reordered as PhoneResolutionResult.Resolved).e164Digits)
+        assertEquals("contact_normalized", reordered.source)
+
+        // Single-token 3+ letter prefix match ("Hem" -> "Heman Oga (Lagos)")
+        val prefix = SourceDeepLinkResolver.resolvePhoneNumber("Hem", contacts)
+        assertTrue(prefix is PhoneResolutionResult.Resolved)
+        assertEquals("2348021110000", (prefix as PhoneResolutionResult.Resolved).e164Digits)
+
+        // Single-token shorter than 3 letters ("Al" vs "Alexander Obi") must NOT match
+        val shortToken = SourceDeepLinkResolver.resolvePhoneNumber("Al", contacts)
+        assertTrue(shortToken is PhoneResolutionResult.Unresolved)
+
+        // Punctuated 2-letter sender ("Jo!") must NOT match via normalized fallback
+        val shortNormalized = SourceDeepLinkResolver.resolvePhoneNumber("Jo!", contacts)
+        assertTrue(shortNormalized is PhoneResolutionResult.Unresolved)
+
+        // Partial multi-token mismatch ("Oga Emeka" vs "Heman Oga (Lagos)") must NOT match
+        val partialMismatch = SourceDeepLinkResolver.resolvePhoneNumber("Oga Emeka", contacts)
+        assertTrue(partialMismatch is PhoneResolutionResult.Unresolved)
+    }
+
+    @Test
+    fun w1WhatsAppSignalWithJidSenderKeyResolvesToDirectWaMeUrl() {
+        val raw = RawNotificationInput(
+            packageName = "com.whatsapp",
+            postTime = 1_800_000_000_000L,
+            isOngoing = false,
+            isForegroundService = false,
+            isNoClear = false,
+            isGroupSummary = false,
+            hasProgress = false,
+            isMedia = false,
+            isSilent = false,
+            title = "Oga Heman",
+            conversationTitle = null,
+            messagingPersonName = "Oga Heman",
+            messagingPersonKey = "2348012345678@s.whatsapp.net",
+            latestMessageSender = "Oga Heman",
+            latestMessageSenderKey = "2348012345678@s.whatsapp.net",
+            latestMessageText = "Let's meet Saturday at 4pm",
+            messagingMessages = listOf(
+                ConversationMessageInput(
+                    sender = "Oga Heman",
+                    text = "Let's meet Saturday at 4pm",
+                    timestamp = 1_800_000_000_000L,
+                    isSelf = false,
+                    senderKey = "2348012345678@s.whatsapp.net",
+                ),
+            ),
+            bigText = null,
+            text = null,
+            textLines = emptyList(),
+            isGroupConversation = false,
+        )
+
+        val parsed = NotificationFilter.filterAndParse(raw, setOf("com.whatsapp"))!!
+        assertEquals("2348012345678@s.whatsapp.net", parsed.senderKey)
+
+        val entry = ScheduledEntryEntity(
+            id = 42L,
+            title = "Meet Oga Heman",
+            person = parsed.sender,
+            scheduledFor = 1_800_100_000_000L,
+            sourceSignalId = 7L,
+            status = ScheduledEntryEntity.STATUS_CONFIRMED,
+            createdAt = 1_800_000_000_000L,
+            sourcePackage = parsed.packageName,
+            senderIdentifier = parsed.sender,
+            senderKey = parsed.senderKey,
+        )
+        val spec = SourceDeepLinkResolver.buildSpec(entry = entry, calendarEvent = null)
+        assertEquals("2348012345678@s.whatsapp.net", spec.senderKey)
+
+        val resolved = SourceDeepLinkResolver.resolvePhoneNumber(
+            senderIdentifier = spec.senderIdentifier,
+            contacts = emptyList(),
+            senderKey = spec.senderKey,
+        ) as PhoneResolutionResult.Resolved
+        assertEquals("sender_key", resolved.source)
+        assertEquals("https://wa.me/2348012345678", SourceDeepLinkResolver.buildWhatsAppUri(resolved.e164Digits))
     }
 
     @Test

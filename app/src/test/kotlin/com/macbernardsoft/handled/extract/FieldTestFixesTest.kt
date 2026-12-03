@@ -21,9 +21,9 @@ class FieldTestFixesTest {
     private val allowed = setOf("com.whatsapp", "org.telegram.messenger", "com.facebook.orca")
 
     @Test
-    fun h3MigrationsCoverCompleteContinuousChainFromV1ToV9() {
+    fun h3MigrationsCoverCompleteContinuousChainFromV1ToV10() {
         val migrations = HandledDatabaseMigrations.ALL_MIGRATIONS
-        assertEquals(8, migrations.size)
+        assertEquals(9, migrations.size)
         for (i in migrations.indices) {
             assertEquals(i + 1, migrations[i].startVersion)
             assertEquals(i + 2, migrations[i].endVersion)

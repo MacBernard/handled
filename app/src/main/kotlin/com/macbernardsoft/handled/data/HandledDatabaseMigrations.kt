@@ -300,6 +300,19 @@ object HandledDatabaseMigrations {
         }
     }
 
+    /**
+     * Prompt W1 schema upgrade (v9 -> v10):
+     * - `captured_signals.sender_key` & `scheduled_entries.sender_key` storing Android Person.getKey()
+     *   (e.g. WhatsApp phone JIDs like `2348012345678@s.whatsapp.net` or `s:+2348012345678`)
+     *   so WhatsApp/SMS deep links resolve directly to the sender's chat.
+     */
+    val MIGRATION_9_10 = object : Migration(9, 10) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            addColumnIfMissing(db, "captured_signals", "sender_key", "TEXT")
+            addColumnIfMissing(db, "scheduled_entries", "sender_key", "TEXT")
+        }
+    }
+
     val ALL_MIGRATIONS: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -309,5 +322,6 @@ object HandledDatabaseMigrations {
         MIGRATION_6_7,
         MIGRATION_7_8,
         MIGRATION_8_9,
+        MIGRATION_9_10,
     )
 }

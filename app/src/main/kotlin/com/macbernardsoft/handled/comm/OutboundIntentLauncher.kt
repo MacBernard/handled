@@ -94,11 +94,12 @@ object OutboundIntentLauncher {
         subject: String,
         body: String,
         sourcePackage: String?,
+        senderKey: String? = null,
     ): Boolean {
         val exactApprovedText = body.trim()
         if (exactApprovedText.isEmpty()) return false
 
-        // Prompt S3: Use S2 exact-source deep links with the exact approved text prefilled
+        // Prompt S3 + W1: Use S2/W1 exact-source deep links with the exact approved text prefilled
         // for WhatsApp, Telegram, Messenger, Signal, and SMS fallback.
         val resolvedKind = when (channel) {
             DraftChannel.WHATSAPP -> SourceKind.WHATSAPP
@@ -123,6 +124,7 @@ object OutboundIntentLauncher {
                 sourcePackage = effectivePkg,
                 senderIdentifier = recipient.trim().ifBlank { null },
                 sourceUri = null,
+                senderKey = senderKey,
             )
             if (SourceDeepLinkLauncher.openSource(context, spec, approvedDraftText = exactApprovedText)) {
                 return true

@@ -22,4 +22,5 @@ data class CapturedSignalEntity(
     @ColumnInfo(name = "is_group") val isGroup: Boolean,
     @ColumnInfo(name = "processed") val processed: Boolean = false,
     @ColumnInfo(name = "is_self") val isSelf: Boolean = false,
+    @ColumnInfo(name = "sender_key") val senderKey: String? = null,
 )

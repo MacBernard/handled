@@ -33,6 +33,7 @@ data class SourceDeepLinkSpec(
     val senderIdentifier: String?,
     val sourceUri: String?,
     val calendarEventId: Long? = null,
+    val senderKey: String? = null,
 )
 
 enum class SourceKind {
@@ -47,31 +48,54 @@ enum class SourceKind {
 }
 
 /**
- * Prompt S2: Pure, JVM-testable phone number resolution fallback chain and deep-link URL builder.
+ * Prompt S2 + W1: Pure, JVM-testable phone number resolution fallback chain and deep-link URL builder.
  * Resolution order:
- * 1) Direct stored phone number in `senderIdentifier`
- * 2) Exact display-name lookup in contacts
- * 3) Normalized display-name lookup (lowercased, punctuation-stripped, token match)
- * 4) Unresolved
+ * 1) Direct stored phone number in `senderIdentifier` (`stored_number`)
+ * 2) Captured notification Person `senderKey` (e.g. `2348012345678@s.whatsapp.net` or `s:+2348012345678`) (`sender_key`)
+ * 3) Exact display-name lookup in contacts (`contact_exact`)
+ * 4) Normalized & token-level display-name lookup in contacts (`contact_normalized`)
+ * 5) Unresolved
  */
 object SourceDeepLinkResolver {
+    const val CONTACTS_PERMISSION_RATIONALE =
+        "Handled matches message senders to your contacts to open the right chat."
+
+    private const val MIN_MATCH_TOKEN_LENGTH = 3
+
+    fun buildUnresolvedWhatsAppHint(senderName: String): String {
+        val clean = senderName.trim().ifEmpty { "this contact" }
+        return "Opened WhatsApp. Save $clean in contacts with their number and Handled will open the chat directly next time."
+    }
+
     fun resolvePhoneNumber(
         senderIdentifier: String?,
         contacts: List<ContactPhoneRecord>,
         defaultCountryDialCode: String = "234",
+        senderKey: String? = null,
     ): PhoneResolutionResult {
         val raw = senderIdentifier?.trim().orEmpty()
-        if (raw.isEmpty()) return PhoneResolutionResult.Unresolved("Unknown")
 
-        // 1. Direct stored phone number
-        extractDirectPhone(raw)?.let { direct ->
-            val e164 = normalizeToWaDigits(direct, defaultCountryDialCode)
-            if (e164.length >= 7) {
-                return PhoneResolutionResult.Resolved(e164, direct, "stored_number")
+        // 1. Direct stored phone number in senderIdentifier
+        if (raw.isNotEmpty()) {
+            extractDirectPhone(raw)?.let { direct ->
+                val e164 = normalizeToWaDigits(direct, defaultCountryDialCode)
+                if (e164.length >= 7) {
+                    return PhoneResolutionResult.Resolved(e164, direct, "stored_number")
+                }
             }
         }
 
-        // 2. Exact display-name match (case-insensitive)
+        // 2. Prompt W1: Captured sender Person.getKey() (WhatsApp JID or `s:` / `s.` prefixed phone)
+        extractPhoneFromSenderKey(senderKey)?.let { fromKey ->
+            val e164 = normalizeToWaDigits(fromKey, defaultCountryDialCode)
+            if (e164.length >= 7) {
+                return PhoneResolutionResult.Resolved(e164, fromKey, "sender_key")
+            }
+        }
+
+        if (raw.isEmpty()) return PhoneResolutionResult.Unresolved("Unknown")
+
+        // 3. Exact display-name match (case-insensitive)
         contacts.firstOrNull { it.displayName.trim().equals(raw, ignoreCase = true) }?.let { exact ->
             val e164 = normalizeToWaDigits(exact.phoneNumber, defaultCountryDialCode)
             if (e164.length >= 7) {
@@ -79,13 +103,11 @@ object SourceDeepLinkResolver {
             }
         }
 
-        // 3. Normalized display-name match (strip punctuation/emojis/extra spaces)
+        // 4. Prompt W1: Normalized + token-level display-name match (never matches tokens < 3 letters)
         val normSender = normalizeName(raw)
         if (normSender.isNotEmpty()) {
             contacts.firstOrNull { contact ->
-                val normContact = normalizeName(contact.displayName)
-                normContact == normSender ||
-                    (normSender.length >= 3 && (normContact.contains(normSender) || normSender.contains(normContact)))
+                matchesNormalizedOrTokens(normSender, normalizeName(contact.displayName))
             }?.let { fuzzy ->
                 val e164 = normalizeToWaDigits(fuzzy.phoneNumber, defaultCountryDialCode)
                 if (e164.length >= 7) {
@@ -95,6 +117,43 @@ object SourceDeepLinkResolver {
         }
 
         return PhoneResolutionResult.Unresolved(raw)
+    }
+
+    internal fun extractPhoneFromSenderKey(senderKey: String?): String? {
+        val rawKey = senderKey?.trim().orEmpty()
+        if (rawKey.isEmpty()) return null
+        // Strip everything after '@' (e.g. `2348012345678@s.whatsapp.net` -> `2348012345678`)
+        var stripped = rawKey.substringBefore('@').trim()
+        // Strip leading 's.' or 's:' marker (e.g. `s:+2348012345678` -> `+2348012345678`)
+        if (stripped.startsWith("s:", ignoreCase = true) || stripped.startsWith("s.", ignoreCase = true)) {
+            stripped = stripped.substring(2).trim()
+        }
+        return extractDirectPhone(stripped)
+    }
+
+    internal fun matchesNormalizedOrTokens(normSender: String, normContact: String): Boolean {
+        if (normSender.isEmpty() || normContact.isEmpty()) return false
+        val allSenderTokens = normSender.split(' ').filter { it.isNotEmpty() }
+        val allContactTokens = normContact.split(' ').filter { it.isNotEmpty() }
+        if (allSenderTokens.isEmpty() || allContactTokens.isEmpty()) return false
+
+        val eligibleContactTokens = allContactTokens.filter { it.length >= MIN_MATCH_TOKEN_LENGTH }
+        if (eligibleContactTokens.isEmpty()) return false
+
+        // Single-token sender: must be >= 3 chars and exact- or prefix-match one contact token (>= 3 chars)
+        if (allSenderTokens.size == 1) {
+            val single = allSenderTokens[0]
+            if (single.length < MIN_MATCH_TOKEN_LENGTH) return false
+            return eligibleContactTokens.any { contactTok ->
+                contactTok == single || contactTok.startsWith(single)
+            }
+        }
+
+        // Multi-token sender: every eligible sender token (>= 3 chars) must appear among contact tokens
+        val eligibleSenderTokens = allSenderTokens.filter { it.length >= MIN_MATCH_TOKEN_LENGTH }
+        if (eligibleSenderTokens.isEmpty()) return false
+        val contactTokenSet = eligibleContactTokens.toSet()
+        return eligibleSenderTokens.all { it in contactTokenSet }
     }
 
     fun classifySource(
@@ -119,6 +178,7 @@ object SourceDeepLinkResolver {
         entry: ScheduledEntryEntity?,
         calendarEvent: CalendarEventEntity?,
         fallbackPackage: String? = null,
+        senderKey: String? = null,
     ): SourceDeepLinkSpec {
         val pkg = entry?.sourcePackage ?: fallbackPackage ?: if (calendarEvent != null) "calendar" else "manual"
         val kind = classifySource(
@@ -144,6 +204,7 @@ object SourceDeepLinkResolver {
             senderIdentifier = entry?.senderIdentifier ?: entry?.person,
             sourceUri = entry?.sourceUri,
             calendarEventId = calendarEvent?.calendarEventId,
+            senderKey = entry?.senderKey ?: senderKey,
         )
     }
 
@@ -203,16 +264,18 @@ object SourceDeepLinkResolver {
 }
 
 /**
- * Prompt S2: Launches the exact source app/chat/event for any activity card.
+ * Prompt S2 + W1: Launches the exact source app/chat/event for any activity card.
  * Never injects unapproved text — `approvedDraftText` is only supplied after explicit S3 user approval.
  */
 object SourceDeepLinkLauncher {
-    fun loadDeviceContacts(context: Context): List<ContactPhoneRecord> {
-        val granted = ContextCompat.checkSelfPermission(
-            context,
+    fun hasContactsPermission(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(
+            context.applicationContext,
             Manifest.permission.READ_CONTACTS,
         ) == PackageManager.PERMISSION_GRANTED
-        if (!granted) return emptyList()
+
+    fun loadDeviceContacts(context: Context): List<ContactPhoneRecord> {
+        if (!hasContactsPermission(context)) return emptyList()
 
         val result = mutableListOf<ContactPhoneRecord>()
         runCatching {
@@ -255,8 +318,8 @@ object SourceDeepLinkLauncher {
 
         return when (spec.sourceKind) {
             SourceKind.CALENDAR -> openCalendarEvent(appCtx, spec.calendarEventId, spec.sourceUri)
-            SourceKind.SMS -> openSmsThread(appCtx, spec.senderIdentifier, contacts, approvedDraftText)
-            SourceKind.WHATSAPP -> openWhatsAppChat(appCtx, spec.sourcePackage, spec.senderIdentifier, contacts, approvedDraftText)
+            SourceKind.SMS -> openSmsThread(appCtx, spec.senderIdentifier, spec.senderKey, contacts, approvedDraftText)
+            SourceKind.WHATSAPP -> openWhatsAppChat(appCtx, spec.sourcePackage, spec.senderIdentifier, spec.senderKey, contacts, approvedDraftText)
             SourceKind.TELEGRAM -> openTelegramChat(appCtx, spec.sourcePackage, spec.senderIdentifier, approvedDraftText)
             SourceKind.MESSENGER, SourceKind.SIGNAL, SourceKind.OTHER ->
                 openGenericMessagingApp(appCtx, spec.sourcePackage, approvedDraftText)
@@ -276,10 +339,15 @@ object SourceDeepLinkLauncher {
     private fun openSmsThread(
         context: Context,
         senderIdentifier: String?,
+        senderKey: String?,
         contacts: List<ContactPhoneRecord>,
         approvedDraftText: String?,
     ): Boolean {
-        val resolved = SourceDeepLinkResolver.resolvePhoneNumber(senderIdentifier, contacts)
+        val resolved = SourceDeepLinkResolver.resolvePhoneNumber(
+            senderIdentifier = senderIdentifier,
+            contacts = contacts,
+            senderKey = senderKey,
+        )
         val rawNum = (resolved as? PhoneResolutionResult.Resolved)?.rawNumber
         val smsUri = SourceDeepLinkResolver.buildSmsUri(rawNum, approvedDraftText)
         val intent = Intent(Intent.ACTION_SENDTO, Uri.parse(smsUri)).apply {
@@ -296,11 +364,16 @@ object SourceDeepLinkLauncher {
         context: Context,
         sourcePackage: String?,
         senderIdentifier: String?,
+        senderKey: String?,
         contacts: List<ContactPhoneRecord>,
         approvedDraftText: String?,
     ): Boolean {
         val targetPkg = if (sourcePackage == "com.whatsapp.w4b") "com.whatsapp.w4b" else "com.whatsapp"
-        val resolved = SourceDeepLinkResolver.resolvePhoneNumber(senderIdentifier, contacts)
+        val resolved = SourceDeepLinkResolver.resolvePhoneNumber(
+            senderIdentifier = senderIdentifier,
+            contacts = contacts,
+            senderKey = senderKey,
+        )
 
         return when (resolved) {
             is PhoneResolutionResult.Resolved -> {
@@ -317,7 +390,7 @@ object SourceDeepLinkLauncher {
             is PhoneResolutionResult.Unresolved -> {
                 Toast.makeText(
                     context,
-                    "Could not match phone number for ${resolved.senderName} — opening WhatsApp.",
+                    SourceDeepLinkResolver.buildUnresolvedWhatsAppHint(resolved.senderName),
                     Toast.LENGTH_LONG,
                 ).show()
                 if (!approvedDraftText.isNullOrBlank()) {

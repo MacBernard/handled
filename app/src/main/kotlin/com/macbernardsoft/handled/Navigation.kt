@@ -395,7 +395,7 @@ fun MainNavigation(
                         else -> DraftChannel.REPLY
                     }
                     if (spec.sourceKind == SourceKind.SMS && SmsDirectSender.hasSendSmsPermission(context)) {
-                        val resolved = SmsDirectSender.resolveSmsDestination(context, targetSender)
+                        val resolved = SmsDirectSender.resolveSmsDestination(context, targetSender, entry.senderKey)
                         if (resolved is PhoneResolutionResult.Resolved) {
                             val sendRes = SmsDirectSender.sendApprovedSms(context, resolved.rawNumber, approvedCancelDraft)
                             if (sendRes.success) {
@@ -755,6 +755,7 @@ fun MainNavigation(
                         subject = subject,
                         body = body,
                         sourcePackage = draftSeed.sourcePackage,
+                        senderKey = draftSeed.senderKey,
                     )
                 }
                 scope.launch(Dispatchers.IO) {

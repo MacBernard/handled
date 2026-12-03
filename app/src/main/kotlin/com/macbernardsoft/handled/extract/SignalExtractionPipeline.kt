@@ -125,6 +125,7 @@ class SignalExtractionPipeline(
                     sourcePackage = signal.packageName,
                     senderIdentifier = signal.sender.ifBlank { signal.title },
                     sourceUri = buildSignalSourceUri(signal),
+                    senderKey = signal.senderKey,
                 )
                 val insertedId = database.scheduledEntryDao().insert(entry)
                 entry.copy(id = insertedId)

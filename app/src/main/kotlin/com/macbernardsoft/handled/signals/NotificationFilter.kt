@@ -8,6 +8,7 @@ data class ConversationMessageInput(
     val text: String,
     val timestamp: Long,
     val isSelf: Boolean = false,
+    val senderKey: String? = null,
 )
 
 /**
@@ -29,7 +30,9 @@ data class RawNotificationInput(
     val selfDisplayName: String? = null,
     val conversationTitle: String?,
     val messagingPersonName: String?,
+    val messagingPersonKey: String? = null,
     val latestMessageSender: String?,
+    val latestMessageSenderKey: String? = null,
     val latestMessageText: String?,
     val messagingMessages: List<ConversationMessageInput> = emptyList(),
     val bigText: String?,
@@ -46,6 +49,7 @@ data class ParsedSignal(
     val postedAt: Long,
     val isGroup: Boolean,
     val isSelf: Boolean = false,
+    val senderKey: String? = null,
 )
 
 object NotificationFilter {
@@ -108,6 +112,12 @@ object NotificationFilter {
                     postedAt = if (msg.timestamp > 0L) msg.timestamp else input.postTime,
                     isGroup = isGroup,
                     isSelf = msgIsSelf,
+                    senderKey = if (msgIsSelf) {
+                        null
+                    } else {
+                        msg.senderKey?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: input.messagingPersonKey?.trim()?.takeIf { it.isNotEmpty() }
+                    },
                 )
             }
         }
@@ -154,6 +164,12 @@ object NotificationFilter {
                 postedAt = input.postTime,
                 isGroup = isGroup,
                 isSelf = fallbackIsSelf,
+                senderKey = if (fallbackIsSelf) {
+                    null
+                } else {
+                    input.latestMessageSenderKey?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: input.messagingPersonKey?.trim()?.takeIf { it.isNotEmpty() }
+                },
             ),
         )
     }

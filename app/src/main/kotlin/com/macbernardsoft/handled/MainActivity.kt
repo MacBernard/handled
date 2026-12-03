@@ -33,6 +33,9 @@ class MainActivity : ComponentActivity() {
     private var pendingConflictEntryId by mutableStateOf<Long?>(null)
     private var pendingDetailEntryId by mutableStateOf<Long?>(null)
     private var pendingConfirmProvisionalEntryId by mutableStateOf<Long?>(null)
+    private var pendingPreAlarmEntryId by mutableStateOf<Long?>(null)
+    private var pendingPreAlarmOffset by mutableStateOf(30)
+    private var pendingPreAlarmFiredAt by mutableStateOf(0L)
     private var openQuickCapture by mutableStateOf(false)
     private var openRecordsDigest by mutableStateOf(false)
     private var databaseKeyLostError by mutableStateOf<String?>(null)
@@ -108,6 +111,10 @@ class MainActivity : ComponentActivity() {
                             onClearPendingDetail = { pendingDetailEntryId = null },
                             pendingConfirmProvisionalEntryId = pendingConfirmProvisionalEntryId,
                             onClearPendingConfirmProvisional = { pendingConfirmProvisionalEntryId = null },
+                            pendingPreAlarmEntryId = pendingPreAlarmEntryId,
+                            pendingPreAlarmOffsetMinutes = pendingPreAlarmOffset,
+                            pendingPreAlarmFiredAtMillis = pendingPreAlarmFiredAt,
+                            onClearPendingPreAlarm = { pendingPreAlarmEntryId = null },
                             openQuickCapture = openQuickCapture,
                             onClearQuickCapture = { openQuickCapture = false },
                             openRecordsDigest = openRecordsDigest,
@@ -146,6 +153,18 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        val preAlarmId = intent.getLongExtra(EXTRA_PRE_ALARM_ENTRY_ID, -1L)
+        if (preAlarmId > 0L) {
+            pendingPreAlarmEntryId = preAlarmId
+            pendingPreAlarmOffset = intent.getIntExtra(EXTRA_PRE_ALARM_OFFSET, 30)
+            pendingPreAlarmFiredAt = intent.getLongExtra(EXTRA_PRE_ALARM_FIRED_AT, System.currentTimeMillis())
+            // Prompt S1: Wake sleeping/locked screen with executive-dark full-screen activity alarm card.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                setShowWhenLocked(true)
+                setTurnScreenOn(true)
+            }
+        }
+
         if (intent.getBooleanExtra(EXTRA_OPEN_QUICK_CAPTURE, false)) {
             openQuickCapture = true
         }
@@ -159,6 +178,9 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_CONFLICT_ENTRY_ID = "com.macbernardsoft.handled.EXTRA_CONFLICT_ENTRY_ID"
         const val EXTRA_DETAIL_ENTRY_ID = "com.macbernardsoft.handled.EXTRA_DETAIL_ENTRY_ID"
         const val EXTRA_CONFIRM_PROVISIONAL_ENTRY_ID = "com.macbernardsoft.handled.EXTRA_CONFIRM_PROVISIONAL_ENTRY_ID"
+        const val EXTRA_PRE_ALARM_ENTRY_ID = "com.macbernardsoft.handled.EXTRA_PRE_ALARM_ENTRY_ID"
+        const val EXTRA_PRE_ALARM_OFFSET = "com.macbernardsoft.handled.EXTRA_PRE_ALARM_OFFSET"
+        const val EXTRA_PRE_ALARM_FIRED_AT = "com.macbernardsoft.handled.EXTRA_PRE_ALARM_FIRED_AT"
         const val EXTRA_OPEN_QUICK_CAPTURE = "com.macbernardsoft.handled.EXTRA_OPEN_QUICK_CAPTURE"
         const val EXTRA_OPEN_RECORDS_DIGEST = "com.macbernardsoft.handled.EXTRA_OPEN_RECORDS_DIGEST"
     }

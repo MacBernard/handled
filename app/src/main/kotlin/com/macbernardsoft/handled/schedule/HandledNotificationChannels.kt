@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.media.AudioAttributes
 import android.net.Uri
+import android.provider.Settings
 import com.macbernardsoft.handled.R
 
 object HandledNotificationChannels {
@@ -13,6 +14,7 @@ object HandledNotificationChannels {
     private const val LEGACY_CHANNEL_PROVISIONAL_V1 = "handled_provisional_v1"
     const val CHANNEL_HEADS_UP = "handled_heads_up_v1"
     const val CHANNEL_FULL_ALARM = "handled_full_alarm_v1"
+    const val CHANNEL_ACTIVITY_ALARMS = "handled_activity_alarms_v1"
     const val CHANNEL_BRIEFING = "handled_daily_briefing_v1"
     const val CHANNEL_CONFLICT = "handled_conflict_counselor_v1"
     private const val LEGACY_CHANNEL_LOCKSCREEN_TODAY_V1 = "handled_lockscreen_today_v1"
@@ -57,6 +59,21 @@ object HandledNotificationChannels {
             ).apply {
                 description = "High-priority reminders 15 minutes before and every 10 minutes until acknowledged."
                 enableVibration(true)
+            },
+            NotificationChannel(
+                CHANNEL_ACTIVITY_ALARMS,
+                "Activity alarms",
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = "Insistent alarm-grade pre-activity rings on the ALARM audio stream before scheduled commitments."
+                val alarmAudioAttrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                setSound(Settings.System.DEFAULT_ALARM_ALERT_URI, alarmAudioAttrs)
+                enableVibration(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                setBypassDnd(true)
             },
             NotificationChannel(
                 CHANNEL_BRIEFING,

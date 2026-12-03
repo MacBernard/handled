@@ -1,7 +1,9 @@
 package com.macbernardsoft.handled.ui.diagnostics
 
 import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -81,6 +83,20 @@ fun DiagnosticsScreen(
     val engineCounts by remember(db) {
         db?.extractionLogDao()?.observeCountsByEngine()
     }?.collectAsStateWithLifecycle(initialValue = emptyList()) ?: remember { mutableStateOf(emptyList()) }
+    val activeEntries by remember(db) {
+        db?.scheduledEntryDao()?.observeActive()
+    }?.collectAsStateWithLifecycle(initialValue = emptyList()) ?: remember { mutableStateOf(emptyList()) }
+    var hasContactsPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) ==
+                PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    val contactsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        hasContactsPermission = granted
+    }
     val ramCheck = remember(context) { GemmaModelManager.checkDeviceRam(context) }
     val installedGemma = remember(context) { GemmaModelManager.getInstalledModel(context) }
     val gemmaEnabled = remember(context) { HandledSettingsStore(context).current().useOnDeviceModel }
@@ -107,6 +123,10 @@ fun DiagnosticsScreen(
         }
         snapshot = HandledPermissionInspector.inspect(context, preferences.getSkippedPermissions())
         batteryExempt = HandledPermissionInspector.isBatteryOptimizationExempt(context)
+        hasContactsPermission = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_CONTACTS,
+        ) == PackageManager.PERMISSION_GRANTED
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -371,6 +391,50 @@ fun DiagnosticsScreen(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
+                }
+            }
+
+            // Prompt S2: Source deep-link coverage & optional Contacts lookup
+            HandledCard {
+                val linkedCount = activeEntries.count {
+                    !it.sourcePackage.isNullOrBlank() || !it.sourceUri.isNullOrBlank()
+                }
+                val totalActive = activeEntries.size
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Source deep links (S2)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    HandledChip(
+                        text = "$linkedCount / $totalActive linked",
+                        dotColor = if (totalActive == 0 || linkedCount == totalActive) ConfidenceHighDot else ConfidenceLowDot,
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = if (hasContactsPermission) {
+                        "Contacts lookup granted — WhatsApp and SMS deep links resolve contact names to numbers offline."
+                    } else {
+                        "Contacts permission is optional. Grant it so WhatsApp and SMS deep links can resolve contact display names to phone numbers on-device."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!hasContactsPermission) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HandledSecondaryButton(
+                        text = "Allow Contacts lookup for deep links",
+                        onClick = {
+                            contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
 

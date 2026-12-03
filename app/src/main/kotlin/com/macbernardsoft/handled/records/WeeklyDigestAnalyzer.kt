@@ -80,19 +80,31 @@ object WeeklyDigestAnalyzer {
             }
             .sortedBy { it.scheduledFor }
 
-        // 2. Unsent drafts: drafts discarded in the last 14 days for activities that don't have a subsequent sent/edited draft
-        val sentActivityIds = extractionLogs
-            .filter {
-                it.draftOutcome == "sent" || it.draftOutcome == "edited"
-            }
-            .mapNotNull { it.scheduledEntryId }
-            .toSet()
+        // 2. Unsent drafts (G3 + S3): drafts discarded, abandoned, or handed off in the last 14 days
+        // for which no subsequent `sent` (or legacy `edited`) completion exists.
+        val latestSentByEntryId = extractionLogs
+            .filter { it.draftOutcome == "sent" || it.draftOutcome == "edited" }
+            .filter { it.scheduledEntryId != null }
+            .groupBy { it.scheduledEntryId!! }
+            .mapValues { (_, list) -> list.maxOf { it.createdAt } }
 
+        val latestSentByRecipientAndAction = extractionLogs
+            .filter { it.draftOutcome == "sent" || it.draftOutcome == "edited" }
+            .groupBy { (it.recipientHash ?: it.sender) to it.candidateAction }
+            .mapValues { (_, list) -> list.maxOf { it.createdAt } }
+
+        val unsentOutcomes = setOf("discarded", "handed_off", "user_abandoned")
         val unsentDrafts = extractionLogs
             .filter { log ->
-                log.createdAt >= fourteenDaysAgo &&
-                    log.draftOutcome == "discarded" &&
-                    (log.scheduledEntryId == null || log.scheduledEntryId !in sentActivityIds)
+                if (log.createdAt < fourteenDaysAgo || log.draftOutcome !in unsentOutcomes) return@filter false
+                val sentAfterByEntry = log.scheduledEntryId?.let { id ->
+                    val sentAt = latestSentByEntryId[id]
+                    sentAt != null && sentAt >= log.createdAt
+                } ?: false
+                val sentAfterByKey = latestSentByRecipientAndAction[(log.recipientHash ?: log.sender) to log.candidateAction]
+                    ?.let { it >= log.createdAt }
+                    ?: false
+                !sentAfterByEntry && !sentAfterByKey
             }
             .sortedByDescending { it.createdAt }
 

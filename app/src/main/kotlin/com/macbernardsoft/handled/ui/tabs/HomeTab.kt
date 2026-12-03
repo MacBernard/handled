@@ -1,5 +1,6 @@
 package com.macbernardsoft.handled.ui.tabs
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,9 +20,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.macbernardsoft.handled.comm.DraftChannel
 import com.macbernardsoft.handled.comm.OutboundDraftSeed
+import com.macbernardsoft.handled.comm.SourceDeepLinkLauncher
+import com.macbernardsoft.handled.comm.SourceDeepLinkResolver
+import com.macbernardsoft.handled.comm.SourceKind
 import com.macbernardsoft.handled.data.CalendarEventEntity
 import com.macbernardsoft.handled.data.ExtractionLogEntity
 import com.macbernardsoft.handled.data.ScheduledEntryEntity
@@ -72,7 +77,7 @@ fun HomeTab(
             calendarEvents = calendarEvents,
             autoThreshold = autoThreshold,
             packageLabelResolver = { entry ->
-                val pkg = logByEntryId[entry.id]?.packageName
+                val pkg = entry.sourcePackage ?: logByEntryId[entry.id]?.packageName
                 val appLabel = when (pkg) {
                     "com.whatsapp" -> "WhatsApp"
                     "com.whatsapp.w4b" -> "WhatsApp Business"
@@ -236,16 +241,25 @@ fun HomeTab(
                         onCantMakeIt = linkedEntry?.let { e -> { onCantMakeIt(e) } },
                         onDismiss = linkedEntry?.let { e -> { onDismiss(e) } },
                         onDraftMessage = {
+                            val resolvedPkg = linkedEntry?.sourcePackage ?: linkedLog?.packageName
+                            val defaultCh = when {
+                                resolvedPkg == "com.whatsapp" || resolvedPkg == "com.whatsapp.w4b" -> DraftChannel.WHATSAPP
+                                resolvedPkg == "sms.inbox.observer" ||
+                                    resolvedPkg == "sms.sent.observer" ||
+                                    resolvedPkg == "com.google.android.apps.messaging" -> DraftChannel.SMS
+                                linkedLog != null || resolvedPkg != null -> DraftChannel.REPLY
+                                else -> DraftChannel.EMAIL
+                            }
                             onDraftMessage(
                                 OutboundDraftSeed(
                                     activityId = linkedEntry?.id,
                                     activityTitle = item.title,
-                                    person = item.person.orEmpty(),
+                                    person = linkedEntry?.senderIdentifier?.takeIf { it.isNotBlank() } ?: item.person.orEmpty(),
                                     startMillis = item.startMillis,
                                     location = item.location,
                                     originalSignalText = linkedLog?.inputText,
-                                    sourcePackage = linkedLog?.packageName,
-                                    defaultChannel = if (linkedLog != null) DraftChannel.REPLY else DraftChannel.EMAIL,
+                                    sourcePackage = resolvedPkg,
+                                    defaultChannel = defaultCh,
                                 ),
                             )
                         },
@@ -282,26 +296,51 @@ private fun UnifiedActivityCard(
     onTravelChecklist: () -> Unit,
     onTravelBook: () -> Unit,
 ) {
+    val context = LocalContext.current
     val timeLabel = remember(item.startMillis) {
         HandledNotifier.formatHumanTime(item.startMillis)
     }
     val pct = (item.confidence * 100f).roundToInt()
     val isSnoozedGreyed = item.scheduledEntry?.reminderState == ScheduledEntryEntity.REMINDER_SNOOZED_IGNORED
     val dotColor = if (item.isHighConfidence) ConfidenceHighDot else ConfidenceLowDot
+    val sourceSpec = remember(item.scheduledEntry, item.calendarEvent, log) {
+        SourceDeepLinkResolver.buildSpec(
+            entry = item.scheduledEntry,
+            calendarEvent = item.calendarEvent,
+            fallbackPackage = log?.packageName,
+        )
+    }
+    val hasDeepLink = sourceSpec.sourceKind != SourceKind.MANUAL
+    val openSourceAction: () -> Unit = {
+        if (hasDeepLink) {
+            SourceDeepLinkLauncher.openSource(context, sourceSpec, approvedDraftText = null)
+        }
+    }
 
     HandledCard(
-        modifier = Modifier.alpha(if (isSnoozedGreyed) 0.55f else 1f),
+        modifier = Modifier
+            .alpha(if (isSnoozedGreyed) 0.55f else 1f)
+            .then(if (hasDeepLink) Modifier.clickable(onClick = openSourceAction) else Modifier),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             HandledChip(
-                text = item.sourceBadgeText,
+                text = "${sourceSpec.appIconGlyph} ${item.sourceBadgeText}",
                 dotColor = dotColor,
+                onClick = if (hasDeepLink) openSourceAction else null,
             )
             HandledChip(text = timeLabel)
+            if (hasDeepLink) {
+                HandledChip(
+                    text = "Open ${sourceSpec.appBadgeLabel} ↗",
+                    onClick = openSourceAction,
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(12.dp))

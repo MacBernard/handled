@@ -35,6 +35,16 @@ class SignalExtractionPipeline(
     companion object {
         private const val DEFAULT_UNSPECIFIED_DELAY_MS = 2 * 60 * 60 * 1000L // +2 hours fallback
 
+        private fun buildSignalSourceUri(signal: CapturedSignalEntity): String? {
+            return when (signal.packageName) {
+                "sms.inbox.observer", "sms.sent.observer", "com.google.android.apps.messaging" -> {
+                    val digits = signal.sender.filter { it.isDigit() || it == '+' }
+                    if (digits.length >= 6) "sms:$digits" else "sms:"
+                }
+                else -> null
+            }
+        }
+
         fun createWithOnDeviceBrain(
             context: Context,
             database: HandledDatabase,
@@ -112,6 +122,9 @@ class SignalExtractionPipeline(
                     confidence = candidate.clampedConfidence,
                     createdAt = now,
                     updatedAt = now,
+                    sourcePackage = signal.packageName,
+                    senderIdentifier = signal.sender.ifBlank { signal.title },
+                    sourceUri = buildSignalSourceUri(signal),
                 )
                 val insertedId = database.scheduledEntryDao().insert(entry)
                 entry.copy(id = insertedId)

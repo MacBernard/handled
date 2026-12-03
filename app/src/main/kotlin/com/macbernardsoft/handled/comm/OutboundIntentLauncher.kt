@@ -95,15 +95,49 @@ object OutboundIntentLauncher {
         body: String,
         sourcePackage: String?,
     ): Boolean {
+        val exactApprovedText = body.trim()
+        if (exactApprovedText.isEmpty()) return false
+
+        // Prompt S3: Use S2 exact-source deep links with the exact approved text prefilled
+        // for WhatsApp, Telegram, Messenger, Signal, and SMS fallback.
+        val resolvedKind = when (channel) {
+            DraftChannel.WHATSAPP -> SourceKind.WHATSAPP
+            DraftChannel.SMS -> SourceKind.SMS
+            DraftChannel.EMAIL -> null
+            DraftChannel.REPLY -> SourceDeepLinkResolver.classifySource(sourcePackage)
+        }
+
+        if (resolvedKind != null &&
+            resolvedKind != SourceKind.CALENDAR &&
+            resolvedKind != SourceKind.MANUAL
+        ) {
+            val effectivePkg = when (channel) {
+                DraftChannel.WHATSAPP -> if (sourcePackage == "com.whatsapp.w4b") "com.whatsapp.w4b" else "com.whatsapp"
+                DraftChannel.SMS -> sourcePackage ?: "com.google.android.apps.messaging"
+                else -> sourcePackage
+            }
+            val spec = SourceDeepLinkSpec(
+                sourceKind = resolvedKind,
+                appBadgeLabel = channel.label,
+                appIconGlyph = "",
+                sourcePackage = effectivePkg,
+                senderIdentifier = recipient.trim().ifBlank { null },
+                sourceUri = null,
+            )
+            if (SourceDeepLinkLauncher.openSource(context, spec, approvedDraftText = exactApprovedText)) {
+                return true
+            }
+        }
+
         return runCatching {
-            val intent = buildIntent(context, channel, recipient, subject, body, sourcePackage).apply {
+            val intent = buildIntent(context, channel, recipient, subject, exactApprovedText, sourcePackage).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
             true
         }.getOrElse {
             runCatching {
-                val fallback = shareTextChooser(body.trim(), "Share draft via").apply {
+                val fallback = shareTextChooser(exactApprovedText, "Share draft via").apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(fallback)
@@ -156,8 +190,10 @@ object DraftLogRecorder {
         val recipientHash = DraftComposer.hashRecipient(finalRecipient.ifBlank { seed.person })
         val outcomeConstant = when (outcome) {
             DraftOutcome.SENT -> ExtractionLogEntity.OUTCOME_DRAFT_SENT
+            DraftOutcome.HANDED_OFF -> ExtractionLogEntity.OUTCOME_DRAFT_HANDED_OFF
             DraftOutcome.EDITED -> ExtractionLogEntity.OUTCOME_DRAFT_EDITED
             DraftOutcome.DISCARDED -> ExtractionLogEntity.OUTCOME_DRAFT_DISCARDED
+            DraftOutcome.USER_ABANDONED -> ExtractionLogEntity.OUTCOME_DRAFT_ABANDONED
         }
         database.extractionLogDao().insert(
             ExtractionLogEntity(

@@ -33,6 +33,10 @@ data class ExtractionLogEntity(
     @ColumnInfo(name = "recipient_hash") val recipientHash: String? = null,
     @ColumnInfo(name = "drafted_at") val draftedAt: Long? = null,
     @ColumnInfo(name = "draft_outcome") val draftOutcome: String? = null,
+    @ColumnInfo(name = "alert_type") val alertType: String? = null,
+    @ColumnInfo(name = "alert_offset_minutes") val alertOffsetMinutes: Int? = null,
+    @ColumnInfo(name = "alert_fired_at") val alertFiredAt: Long? = null,
+    @ColumnInfo(name = "alert_user_action") val alertUserAction: String? = null,
     @ColumnInfo(name = "created_at") val createdAt: Long,
 ) {
     companion object {
@@ -44,7 +48,10 @@ data class ExtractionLogEntity(
         const val OUTCOME_MANUAL_CAPTURE = "MANUAL_CAPTURE"
         const val OUTCOME_CONFLICT_CHOICE = "CONFLICT_CHOICE"
         const val OUTCOME_DRAFT_SENT = "DRAFT_SENT"
+        const val OUTCOME_DRAFT_HANDED_OFF = "DRAFT_HANDED_OFF"
         const val OUTCOME_DRAFT_EDITED = "DRAFT_EDITED"
         const val OUTCOME_DRAFT_DISCARDED = "DRAFT_DISCARDED"
+        const val OUTCOME_DRAFT_ABANDONED = "DRAFT_ABANDONED"
+        const val OUTCOME_PRE_ALARM = "PRE_ALARM"
     }
 }

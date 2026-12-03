@@ -37,6 +37,7 @@ import com.macbernardsoft.handled.comm.DraftChannel
 import com.macbernardsoft.handled.comm.OutboundDraftSeed
 import com.macbernardsoft.handled.data.ContactEntity
 import com.macbernardsoft.handled.data.ExpenseEntity
+import com.macbernardsoft.handled.data.ExtractionLogEntity
 import com.macbernardsoft.handled.data.ScheduledEntryEntity
 import com.macbernardsoft.handled.data.VaultFileEntity
 import com.macbernardsoft.handled.records.ReceiptParser
@@ -81,6 +82,7 @@ fun RecordsTab(
     onDraftMessage: (OutboundDraftSeed) -> Unit,
     onConfirmDigestEntry: (ScheduledEntryEntity) -> Unit,
     onMarkDigestEntryDone: (ScheduledEntryEntity) -> Unit,
+    onMarkDraftSent: (ExtractionLogEntity) -> Unit = {},
     onPreviewSundayDigestNotification: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -279,7 +281,12 @@ fun RecordsTab(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    HandledChip(text = log.draftChannel ?: "draft", dotColor = ConfidenceLowDot)
+                                    val statusLabel = when (log.draftOutcome) {
+                                        "handed_off" -> "${log.draftChannel ?: "draft"} · handed off"
+                                        "user_abandoned" -> "${log.draftChannel ?: "draft"} · abandoned"
+                                        else -> "${log.draftChannel ?: "draft"} · unsent"
+                                    }
+                                    HandledChip(text = statusLabel, dotColor = ConfidenceLowDot)
                                     Text(
                                         text = dateTimeFmt.format(Instant.ofEpochMilli(log.createdAt)),
                                         style = MaterialTheme.typography.labelSmall,
@@ -300,23 +307,34 @@ fun RecordsTab(
                                     maxLines = 3,
                                 )
                                 Spacer(modifier = Modifier.height(10.dp))
-                                HandledSecondaryButton(
-                                    text = "Resume draft",
-                                    onClick = {
-                                        val ch = DraftChannel.entries.firstOrNull { it.key == log.draftChannel }
-                                            ?: DraftChannel.REPLY
-                                        onDraftMessage(
-                                            OutboundDraftSeed(
-                                                activityId = log.scheduledEntryId,
-                                                activityTitle = log.candidateAction,
-                                                person = log.sender,
-                                                startMillis = log.candidateDateTime ?: System.currentTimeMillis(),
-                                                sourcePackage = log.packageName,
-                                                defaultChannel = ch,
-                                            ),
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    HandledSecondaryButton(
+                                        text = "Resume draft",
+                                        onClick = {
+                                            val ch = DraftChannel.entries.firstOrNull { it.key == log.draftChannel }
+                                                ?: DraftChannel.REPLY
+                                            onDraftMessage(
+                                                OutboundDraftSeed(
+                                                    activityId = log.scheduledEntryId,
+                                                    activityTitle = log.candidateAction,
+                                                    person = log.sender,
+                                                    startMillis = log.candidateDateTime ?: System.currentTimeMillis(),
+                                                    sourcePackage = log.packageName,
+                                                    defaultChannel = ch,
+                                                ),
+                                            )
+                                        },
+                                    )
+                                    if (log.draftOutcome == "handed_off") {
+                                        HandledPrimaryButton(
+                                            text = "Mark sent",
+                                            onClick = { onMarkDraftSent(log) },
                                         )
-                                    },
-                                )
+                                    }
+                                }
                             }
                         }
                     }

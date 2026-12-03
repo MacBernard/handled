@@ -374,6 +374,28 @@ fun MainScreen(
                             onMarkDigestEntryDone = { entry ->
                                 scope.launch(Dispatchers.IO) { coordinator.markDone(entry.id) }
                             },
+                            onMarkDraftSent = { log ->
+                                scope.launch(Dispatchers.IO) {
+                                    val ch = com.macbernardsoft.handled.comm.DraftChannel.entries
+                                        .firstOrNull { it.key == log.draftChannel }
+                                        ?: com.macbernardsoft.handled.comm.DraftChannel.REPLY
+                                    com.macbernardsoft.handled.comm.DraftLogRecorder.record(
+                                        database = db,
+                                        seed = OutboundDraftSeed(
+                                            activityId = log.scheduledEntryId,
+                                            activityTitle = log.candidateAction,
+                                            person = log.sender,
+                                            startMillis = log.candidateDateTime ?: System.currentTimeMillis(),
+                                            sourcePackage = log.packageName,
+                                            defaultChannel = ch,
+                                        ),
+                                        channel = ch,
+                                        finalRecipient = log.sender,
+                                        finalBody = log.inputText,
+                                        outcome = com.macbernardsoft.handled.comm.DraftOutcome.SENT,
+                                    )
+                                }
+                            },
                             onPreviewSundayDigestNotification = {
                                 WeeklyDigestScheduler.triggerNow(context)
                             },
@@ -391,6 +413,13 @@ fun MainScreen(
                             onLockScreenTodayChange = { enabled ->
                                 settingsStore.setShowLockScreenToday(enabled)
                                 onToggleLockScreenPlan(enabled)
+                            },
+                            onPreActivityAlertModeChange = { mode ->
+                                settingsStore.setPreActivityAlertMode(mode)
+                                scope.launch(Dispatchers.IO) {
+                                    com.macbernardsoft.handled.schedule.PreActivityAlarmScheduler(context)
+                                        .rescheduleAllFutureConfirmed(db)
+                                }
                             },
                             onSmsIngestionChange = { enabled ->
                                 settingsStore.setSmsIngestionEnabled(enabled)

@@ -18,6 +18,7 @@ class ScheduleCoordinator(
     context: Context,
     private val database: HandledDatabase = HandledDatabase.getInstance(context),
     private val scheduler: ReminderScheduler = ReminderScheduler(context),
+    private val preAlarmScheduler: PreActivityAlarmScheduler = PreActivityAlarmScheduler(context),
     private val notifier: HandledNotifier = HandledNotifier(context),
 ) {
     private val appContext = context.applicationContext
@@ -26,6 +27,7 @@ class ScheduleCoordinator(
         when (entry.status) {
             ScheduledEntryEntity.STATUS_CONFIRMED -> {
                 scheduler.scheduleForConfirmedEntry(entry)
+                preAlarmScheduler.scheduleForEntry(entry)
                 // Prompt F1: high-confidence commitments (0.80+) automatically check for >=30m overlap.
                 if (entry.confidence >= ConflictCounselor.AUTO_SHEET_CONFIDENCE_THRESHOLD) {
                     CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
@@ -110,16 +112,16 @@ class ScheduleCoordinator(
 
         when (chosenOption) {
             ConflictOption.KEEP_AS_IS -> {
-                database.scheduledEntryDao().insert(
-                    entry.copy(
-                        status = ScheduledEntryEntity.STATUS_CONFIRMED,
-                        reminderState = ScheduledEntryEntity.REMINDER_PENDING,
-                        hasConflict = false,
-                        conflictSummary = null,
-                        updatedAt = now,
-                    ),
+                val updated = entry.copy(
+                    status = ScheduledEntryEntity.STATUS_CONFIRMED,
+                    reminderState = ScheduledEntryEntity.REMINDER_PENDING,
+                    hasConflict = false,
+                    conflictSummary = null,
+                    updatedAt = now,
                 )
-                scheduler.scheduleForConfirmedEntry(entry)
+                database.scheduledEntryDao().insert(updated)
+                scheduler.scheduleForConfirmedEntry(updated)
+                preAlarmScheduler.scheduleForEntry(updated)
             }
             ConflictOption.RESCHEDULE -> {
                 val target = newStartMillis ?: entry.scheduledFor
@@ -132,18 +134,19 @@ class ScheduleCoordinator(
                 )
                 notifier.cancelProvisionalNotification(entry.id)
                 notifier.cancelReminderNotification(entry.id)
-                scheduler.scheduleForConfirmedEntry(
-                    entry.copy(
-                        scheduledFor = target,
-                        status = ScheduledEntryEntity.STATUS_CONFIRMED,
-                        reminderState = ScheduledEntryEntity.REMINDER_PENDING,
-                    ),
+                val updated = entry.copy(
+                    scheduledFor = target,
+                    status = ScheduledEntryEntity.STATUS_CONFIRMED,
+                    reminderState = ScheduledEntryEntity.REMINDER_PENDING,
                 )
+                scheduler.scheduleForConfirmedEntry(updated)
+                preAlarmScheduler.scheduleForEntry(updated)
                 com.macbernardsoft.handled.travel.TravelCoordinator(appContext, database)
                     .syncRescheduledActivity(entry.id, target)
             }
             ConflictOption.CANCEL -> {
                 scheduler.cancelAllForEntry(entry.id)
+                preAlarmScheduler.cancelForEntry(entry.id)
                 notifier.cancelProvisionalNotification(entry.id)
                 notifier.cancelReminderNotification(entry.id)
                 database.scheduledEntryDao().deleteById(entry.id)
@@ -151,6 +154,7 @@ class ScheduleCoordinator(
             ConflictOption.SNOOZE_IGNORE -> {
                 // Keep entry visible greyed out; cancel reminders so it drops silently at start time if untouched.
                 scheduler.cancelAllForEntry(entry.id)
+                preAlarmScheduler.cancelForEntry(entry.id)
                 notifier.cancelReminderNotification(entry.id)
                 database.scheduledEntryDao().updateReminderState(
                     id = entry.id,
@@ -192,7 +196,9 @@ class ScheduleCoordinator(
         dao.updateStatus(entryId, ScheduledEntryEntity.STATUS_CONFIRMED, now)
         database.extractionLogDao().updateOutcomeForEntry(entryId, ExtractionLogEntity.OUTCOME_CONFIRMED)
         notifier.cancelProvisionalNotification(entryId)
-        scheduler.scheduleForConfirmedEntry(entry.copy(status = ScheduledEntryEntity.STATUS_CONFIRMED))
+        val confirmed = entry.copy(status = ScheduledEntryEntity.STATUS_CONFIRMED)
+        scheduler.scheduleForConfirmedEntry(confirmed)
+        preAlarmScheduler.scheduleForEntry(confirmed)
         refreshAllSurfaces()
     }
 
@@ -211,13 +217,13 @@ class ScheduleCoordinator(
         notifier.cancelProvisionalNotification(entryId)
         notifier.cancelReminderNotification(entryId)
         notifier.cancelConflictNotification(entryId)
-        scheduler.scheduleForConfirmedEntry(
-            entry.copy(
-                scheduledFor = newScheduledForMillis,
-                status = ScheduledEntryEntity.STATUS_CONFIRMED,
-                reminderState = ScheduledEntryEntity.REMINDER_PENDING,
-            ),
+        val updated = entry.copy(
+            scheduledFor = newScheduledForMillis,
+            status = ScheduledEntryEntity.STATUS_CONFIRMED,
+            reminderState = ScheduledEntryEntity.REMINDER_PENDING,
         )
+        scheduler.scheduleForConfirmedEntry(updated)
+        preAlarmScheduler.scheduleForEntry(updated)
         com.macbernardsoft.handled.travel.TravelCoordinator(appContext, database)
             .syncRescheduledActivity(entryId, newScheduledForMillis)
         refreshAllSurfaces()
@@ -225,6 +231,7 @@ class ScheduleCoordinator(
 
     suspend fun dismissAndVeto(entryId: Long) {
         scheduler.cancelAllForEntry(entryId)
+        preAlarmScheduler.cancelForEntry(entryId)
         notifier.cancelProvisionalNotification(entryId)
         notifier.cancelReminderNotification(entryId)
         notifier.cancelConflictNotification(entryId)
@@ -236,6 +243,7 @@ class ScheduleCoordinator(
     suspend fun acknowledgeReminder(entryId: Long) {
         val now = System.currentTimeMillis()
         scheduler.cancelAllForEntry(entryId)
+        preAlarmScheduler.cancelForEntry(entryId)
         notifier.cancelReminderNotification(entryId)
         database.scheduledEntryDao().updateReminderState(
             id = entryId,
@@ -247,6 +255,7 @@ class ScheduleCoordinator(
     suspend fun markDone(entryId: Long) {
         val now = System.currentTimeMillis()
         scheduler.cancelAllForEntry(entryId)
+        preAlarmScheduler.cancelForEntry(entryId)
         notifier.cancelProvisionalNotification(entryId)
         notifier.cancelReminderNotification(entryId)
         notifier.cancelConflictNotification(entryId)
@@ -334,6 +343,9 @@ class ScheduleCoordinator(
             createdAt = now,
             updatedAt = now,
             isManualCapture = true,
+            sourcePackage = linkedSignal?.packageName ?: "manual",
+            senderIdentifier = linkedSignal?.sender?.takeIf { it.isNotBlank() } ?: person.takeIf { it.isNotBlank() },
+            sourceUri = null,
         )
         val entryId = database.scheduledEntryDao().insert(entry)
         val saved = entry.copy(id = entryId)
@@ -362,6 +374,7 @@ class ScheduleCoordinator(
         )
 
         scheduler.scheduleForConfirmedEntry(saved)
+        preAlarmScheduler.scheduleForEntry(saved)
         refreshAllSurfaces()
         return saved
     }
@@ -375,6 +388,7 @@ class ScheduleCoordinator(
                 entry.reminderState != ScheduledEntryEntity.REMINDER_SNOOZED_IGNORED
             ) {
                 scheduler.scheduleForConfirmedEntry(entry, nowMillis = now)
+                preAlarmScheduler.scheduleForEntry(entry, nowMillis = now)
             }
         }
         refreshAllSurfaces()

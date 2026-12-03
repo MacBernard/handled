@@ -1,0 +1,399 @@
+package com.macbernardsoft.handled.comm
+
+import android.Manifest
+import android.content.ContentUris
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.CalendarContract
+import android.provider.ContactsContract
+import android.widget.Toast
+import androidx.core.content.ContextCompat
+import com.macbernardsoft.handled.data.CalendarEventEntity
+import com.macbernardsoft.handled.data.ScheduledEntryEntity
+import java.net.URLEncoder
+import java.util.Locale
+
+data class ContactPhoneRecord(
+    val displayName: String,
+    val phoneNumber: String,
+)
+
+sealed interface PhoneResolutionResult {
+    data class Resolved(val e164Digits: String, val rawNumber: String, val source: String) : PhoneResolutionResult
+    data class Unresolved(val senderName: String) : PhoneResolutionResult
+}
+
+data class SourceDeepLinkSpec(
+    val sourceKind: SourceKind,
+    val appBadgeLabel: String,
+    val appIconGlyph: String,
+    val sourcePackage: String?,
+    val senderIdentifier: String?,
+    val sourceUri: String?,
+    val calendarEventId: Long? = null,
+)
+
+enum class SourceKind {
+    WHATSAPP,
+    SMS,
+    TELEGRAM,
+    MESSENGER,
+    SIGNAL,
+    CALENDAR,
+    MANUAL,
+    OTHER,
+}
+
+/**
+ * Prompt S2: Pure, JVM-testable phone number resolution fallback chain and deep-link URL builder.
+ * Resolution order:
+ * 1) Direct stored phone number in `senderIdentifier`
+ * 2) Exact display-name lookup in contacts
+ * 3) Normalized display-name lookup (lowercased, punctuation-stripped, token match)
+ * 4) Unresolved
+ */
+object SourceDeepLinkResolver {
+    fun resolvePhoneNumber(
+        senderIdentifier: String?,
+        contacts: List<ContactPhoneRecord>,
+        defaultCountryDialCode: String = "234",
+    ): PhoneResolutionResult {
+        val raw = senderIdentifier?.trim().orEmpty()
+        if (raw.isEmpty()) return PhoneResolutionResult.Unresolved("Unknown")
+
+        // 1. Direct stored phone number
+        extractDirectPhone(raw)?.let { direct ->
+            val e164 = normalizeToWaDigits(direct, defaultCountryDialCode)
+            if (e164.length >= 7) {
+                return PhoneResolutionResult.Resolved(e164, direct, "stored_number")
+            }
+        }
+
+        // 2. Exact display-name match (case-insensitive)
+        contacts.firstOrNull { it.displayName.trim().equals(raw, ignoreCase = true) }?.let { exact ->
+            val e164 = normalizeToWaDigits(exact.phoneNumber, defaultCountryDialCode)
+            if (e164.length >= 7) {
+                return PhoneResolutionResult.Resolved(e164, exact.phoneNumber, "contact_exact")
+            }
+        }
+
+        // 3. Normalized display-name match (strip punctuation/emojis/extra spaces)
+        val normSender = normalizeName(raw)
+        if (normSender.isNotEmpty()) {
+            contacts.firstOrNull { contact ->
+                val normContact = normalizeName(contact.displayName)
+                normContact == normSender ||
+                    (normSender.length >= 3 && (normContact.contains(normSender) || normSender.contains(normContact)))
+            }?.let { fuzzy ->
+                val e164 = normalizeToWaDigits(fuzzy.phoneNumber, defaultCountryDialCode)
+                if (e164.length >= 7) {
+                    return PhoneResolutionResult.Resolved(e164, fuzzy.phoneNumber, "contact_normalized")
+                }
+            }
+        }
+
+        return PhoneResolutionResult.Unresolved(raw)
+    }
+
+    fun classifySource(
+        sourcePackage: String?,
+        isCalendar: Boolean = false,
+        isManual: Boolean = false,
+    ): SourceKind = when {
+        isCalendar || sourcePackage.equals("calendar", ignoreCase = true) -> SourceKind.CALENDAR
+        sourcePackage == "com.whatsapp" || sourcePackage == "com.whatsapp.w4b" -> SourceKind.WHATSAPP
+        sourcePackage == "com.google.android.apps.messaging" ||
+            sourcePackage == "sms.inbox.observer" ||
+            sourcePackage == "sms.sent.observer" ||
+            sourcePackage.equals("sms", ignoreCase = true) -> SourceKind.SMS
+        sourcePackage == "org.telegram.messenger" || sourcePackage == "com.telegram.android" -> SourceKind.TELEGRAM
+        sourcePackage == "com.facebook.orca" -> SourceKind.MESSENGER
+        sourcePackage == "org.thoughtcrime.securesms" -> SourceKind.SIGNAL
+        isManual || sourcePackage.equals("manual", ignoreCase = true) -> SourceKind.MANUAL
+        else -> SourceKind.OTHER
+    }
+
+    fun buildSpec(
+        entry: ScheduledEntryEntity?,
+        calendarEvent: CalendarEventEntity?,
+        fallbackPackage: String? = null,
+    ): SourceDeepLinkSpec {
+        val pkg = entry?.sourcePackage ?: fallbackPackage ?: if (calendarEvent != null) "calendar" else "manual"
+        val kind = classifySource(
+            sourcePackage = pkg,
+            isCalendar = entry == null && calendarEvent != null,
+            isManual = entry?.isManualCapture == true && fallbackPackage == null,
+        )
+        val (glyph, label) = when (kind) {
+            SourceKind.WHATSAPP -> "💬" to if (pkg == "com.whatsapp.w4b") "WA Business" else "WhatsApp"
+            SourceKind.SMS -> "✉" to "SMS"
+            SourceKind.TELEGRAM -> "✈" to "Telegram"
+            SourceKind.MESSENGER -> "⚡" to "Messenger"
+            SourceKind.SIGNAL -> "🔒" to "Signal"
+            SourceKind.CALENDAR -> "📅" to "Calendar"
+            SourceKind.MANUAL -> "✎" to "Manual"
+            SourceKind.OTHER -> "↗" to (pkg.substringAfterLast('.').ifBlank { "Source" })
+        }
+        return SourceDeepLinkSpec(
+            sourceKind = kind,
+            appBadgeLabel = label,
+            appIconGlyph = glyph,
+            sourcePackage = pkg,
+            senderIdentifier = entry?.senderIdentifier ?: entry?.person,
+            sourceUri = entry?.sourceUri,
+            calendarEventId = calendarEvent?.calendarEventId,
+        )
+    }
+
+    fun buildWhatsAppUri(e164Digits: String, approvedDraftText: String? = null): String {
+        val base = "https://wa.me/$e164Digits"
+        val draft = approvedDraftText?.trim().orEmpty()
+        return if (draft.isNotEmpty()) {
+            "$base?text=${URLEncoder.encode(draft, "UTF-8")}"
+        } else {
+            base
+        }
+    }
+
+    fun buildSmsUri(rawNumber: String?, approvedDraftText: String? = null): String {
+        val numberPart = rawNumber?.filter { it.isDigit() || it == '+' }.orEmpty()
+        val base = "sms:$numberPart"
+        val draft = approvedDraftText?.trim().orEmpty()
+        return if (draft.isNotEmpty()) {
+            "$base?body=${URLEncoder.encode(draft, "UTF-8")}"
+        } else {
+            base
+        }
+    }
+
+    fun extractTelegramUsername(senderIdentifier: String?): String? {
+        val raw = senderIdentifier?.trim().orEmpty()
+        if (raw.startsWith("@") && raw.length >= 4 && !raw.contains(' ')) {
+            return raw.removePrefix("@").filter { it.isLetterOrDigit() || it == '_' }
+        }
+        return null
+    }
+
+    fun normalizeToWaDigits(rawPhone: String, defaultCountryDialCode: String = "234"): String {
+        val trimmed = rawPhone.trim()
+        val hasPlus = trimmed.startsWith("+")
+        val digits = trimmed.filter { it.isDigit() }
+        if (digits.isEmpty()) return ""
+        return when {
+            hasPlus -> digits
+            digits.startsWith("00") && digits.length > 4 -> digits.removePrefix("00")
+            digits.startsWith("0") && digits.length in 10..11 -> defaultCountryDialCode + digits.removePrefix("0")
+            else -> digits
+        }
+    }
+
+    private fun extractDirectPhone(raw: String): String? {
+        val candidate = raw.filter { it.isDigit() || it == '+' }
+        val digitCount = candidate.count { it.isDigit() }
+        return if (digitCount in 7..15) candidate else null
+    }
+
+    internal fun normalizeName(raw: String): String =
+        raw.lowercase(Locale.US)
+            .replace(Regex("[^a-z0-9\\s]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+}
+
+/**
+ * Prompt S2: Launches the exact source app/chat/event for any activity card.
+ * Never injects unapproved text — `approvedDraftText` is only supplied after explicit S3 user approval.
+ */
+object SourceDeepLinkLauncher {
+    fun loadDeviceContacts(context: Context): List<ContactPhoneRecord> {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_CONTACTS,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) return emptyList()
+
+        val result = mutableListOf<ContactPhoneRecord>()
+        runCatching {
+            val projection = arrayOf(
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER,
+            )
+            context.contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                projection,
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                while (cursor.moveToNext()) {
+                    val name = if (nameIdx >= 0) cursor.getString(nameIdx).orEmpty().trim() else ""
+                    val num = if (numIdx >= 0) cursor.getString(numIdx).orEmpty().trim() else ""
+                    if (name.isNotEmpty() && num.isNotEmpty()) {
+                        result += ContactPhoneRecord(name, num)
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    fun openSource(
+        context: Context,
+        spec: SourceDeepLinkSpec,
+        approvedDraftText: String? = null,
+    ): Boolean {
+        val appCtx = context.applicationContext
+        val contacts = if (spec.sourceKind == SourceKind.WHATSAPP || spec.sourceKind == SourceKind.SMS) {
+            loadDeviceContacts(appCtx)
+        } else {
+            emptyList()
+        }
+
+        return when (spec.sourceKind) {
+            SourceKind.CALENDAR -> openCalendarEvent(appCtx, spec.calendarEventId, spec.sourceUri)
+            SourceKind.SMS -> openSmsThread(appCtx, spec.senderIdentifier, contacts, approvedDraftText)
+            SourceKind.WHATSAPP -> openWhatsAppChat(appCtx, spec.sourcePackage, spec.senderIdentifier, contacts, approvedDraftText)
+            SourceKind.TELEGRAM -> openTelegramChat(appCtx, spec.sourcePackage, spec.senderIdentifier, approvedDraftText)
+            SourceKind.MESSENGER, SourceKind.SIGNAL, SourceKind.OTHER ->
+                openGenericMessagingApp(appCtx, spec.sourcePackage, approvedDraftText)
+            SourceKind.MANUAL -> false
+        }
+    }
+
+    private fun openCalendarEvent(context: Context, eventId: Long?, sourceUri: String?): Boolean {
+        val uri = when {
+            eventId != null && eventId > 0L -> ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
+            !sourceUri.isNullOrBlank() -> Uri.parse(sourceUri)
+            else -> CalendarContract.CONTENT_URI.buildUpon().appendPath("time").build()
+        }
+        return startSafe(context, Intent(Intent.ACTION_VIEW, uri))
+    }
+
+    private fun openSmsThread(
+        context: Context,
+        senderIdentifier: String?,
+        contacts: List<ContactPhoneRecord>,
+        approvedDraftText: String?,
+    ): Boolean {
+        val resolved = SourceDeepLinkResolver.resolvePhoneNumber(senderIdentifier, contacts)
+        val rawNum = (resolved as? PhoneResolutionResult.Resolved)?.rawNumber
+        val smsUri = SourceDeepLinkResolver.buildSmsUri(rawNum, approvedDraftText)
+        val intent = Intent(Intent.ACTION_SENDTO, Uri.parse(smsUri)).apply {
+            if (!approvedDraftText.isNullOrBlank()) {
+                putExtra("sms_body", approvedDraftText.trim())
+            }
+        }
+        if (startSafe(context, intent)) return true
+        val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(smsUri))
+        return startSafe(context, viewIntent)
+    }
+
+    private fun openWhatsAppChat(
+        context: Context,
+        sourcePackage: String?,
+        senderIdentifier: String?,
+        contacts: List<ContactPhoneRecord>,
+        approvedDraftText: String?,
+    ): Boolean {
+        val targetPkg = if (sourcePackage == "com.whatsapp.w4b") "com.whatsapp.w4b" else "com.whatsapp"
+        val resolved = SourceDeepLinkResolver.resolvePhoneNumber(senderIdentifier, contacts)
+
+        return when (resolved) {
+            is PhoneResolutionResult.Resolved -> {
+                val waUrl = SourceDeepLinkResolver.buildWhatsAppUri(resolved.e164Digits, approvedDraftText)
+                val targeted = Intent(Intent.ACTION_VIEW, Uri.parse(waUrl)).apply {
+                    `package` = targetPkg
+                }
+                if (startSafe(context, targeted)) {
+                    true
+                } else {
+                    startSafe(context, Intent(Intent.ACTION_VIEW, Uri.parse(waUrl)))
+                }
+            }
+            is PhoneResolutionResult.Unresolved -> {
+                Toast.makeText(
+                    context,
+                    "Could not match phone number for ${resolved.senderName} — opening WhatsApp.",
+                    Toast.LENGTH_LONG,
+                ).show()
+                if (!approvedDraftText.isNullOrBlank()) {
+                    val share = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        `package` = targetPkg
+                        putExtra(Intent.EXTRA_TEXT, approvedDraftText.trim())
+                    }
+                    if (startSafe(context, share)) return true
+                }
+                val launch = context.packageManager.getLaunchIntentForPackage(targetPkg)
+                if (launch != null) {
+                    startSafe(context, launch)
+                } else {
+                    false
+                }
+            }
+        }
+    }
+
+    private fun openTelegramChat(
+        context: Context,
+        sourcePackage: String?,
+        senderIdentifier: String?,
+        approvedDraftText: String?,
+    ): Boolean {
+        val targetPkg = sourcePackage?.takeIf { it == "org.telegram.messenger" || it == "com.telegram.android" }
+            ?: "org.telegram.messenger"
+        val username = SourceDeepLinkResolver.extractTelegramUsername(senderIdentifier)
+        if (username != null) {
+            val tgUri = if (!approvedDraftText.isNullOrBlank()) {
+                "tg://resolve?domain=$username&text=${URLEncoder.encode(approvedDraftText.trim(), "UTF-8")}"
+            } else {
+                "tg://resolve?domain=$username"
+            }
+            if (startSafe(context, Intent(Intent.ACTION_VIEW, Uri.parse(tgUri)))) return true
+        }
+        if (!approvedDraftText.isNullOrBlank()) {
+            val share = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                `package` = targetPkg
+                putExtra(Intent.EXTRA_TEXT, approvedDraftText.trim())
+            }
+            if (startSafe(context, share)) return true
+        }
+        val launch = context.packageManager.getLaunchIntentForPackage(targetPkg)
+        return launch != null && startSafe(context, launch)
+    }
+
+    private fun openGenericMessagingApp(
+        context: Context,
+        sourcePackage: String?,
+        approvedDraftText: String?,
+    ): Boolean {
+        if (!approvedDraftText.isNullOrBlank()) {
+            val share = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                if (!sourcePackage.isNullOrBlank()) `package` = sourcePackage
+                putExtra(Intent.EXTRA_TEXT, approvedDraftText.trim())
+            }
+            if (startSafe(context, share)) return true
+            return startSafe(context, Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, approvedDraftText.trim())
+            }, "Send approved message via"))
+        }
+        val pkg = sourcePackage ?: return false
+        val launch = context.packageManager.getLaunchIntentForPackage(pkg)
+        return launch != null && startSafe(context, launch)
+    }
+
+    private fun startSafe(context: Context, intent: Intent): Boolean {
+        return runCatching {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+    }
+}

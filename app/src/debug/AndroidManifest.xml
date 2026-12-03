@@ -3,4 +3,7 @@
     <!-- Prompt R2: Sideload/debug builds may open the direct ignore-battery-optimizations prompt.
          Google Play release builds omit this permission and deep-link to system settings instead. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Prompt S3: Sideload/debug builds support true one-tap SMS auto-send after user approval.
+         Google Play release builds omit SEND_SMS and open the SMS app prefilled instead. -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
 </manifest>

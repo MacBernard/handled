@@ -25,9 +25,12 @@ object ExtractionLogExporter {
         return logs.joinToString(separator = "\n") { log ->
             val recordType = when (log.outcome) {
                 ExtractionLogEntity.OUTCOME_VETOED -> "veto"
+                ExtractionLogEntity.OUTCOME_PRE_ALARM -> "pre_alarm"
                 ExtractionLogEntity.OUTCOME_DRAFT_SENT,
+                ExtractionLogEntity.OUTCOME_DRAFT_HANDED_OFF,
                 ExtractionLogEntity.OUTCOME_DRAFT_EDITED,
                 ExtractionLogEntity.OUTCOME_DRAFT_DISCARDED,
+                ExtractionLogEntity.OUTCOME_DRAFT_ABANDONED,
                 -> "draft"
                 else -> "extraction"
             }
@@ -64,6 +67,14 @@ object ExtractionLogExporter {
                 append("\"drafted_at\":").append(log.draftedAt?.toString() ?: "null").append(',')
                 append("\"draft_outcome\":")
                 if (log.draftOutcome != null) append('"').append(escapeJson(log.draftOutcome)).append('"') else append("null")
+                append(',')
+                append("\"alert_type\":")
+                if (log.alertType != null) append('"').append(escapeJson(log.alertType)).append('"') else append("null")
+                append(',')
+                append("\"alert_offset_minutes\":").append(log.alertOffsetMinutes?.toString() ?: "null").append(',')
+                append("\"alert_fired_at\":").append(log.alertFiredAt?.toString() ?: "null").append(',')
+                append("\"alert_user_action\":")
+                if (log.alertUserAction != null) append('"').append(escapeJson(log.alertUserAction)).append('"') else append("null")
                 append(',')
                 append("\"created_at\":").append(log.createdAt)
                 append('}')

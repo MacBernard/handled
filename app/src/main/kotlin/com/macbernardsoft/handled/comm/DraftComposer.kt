@@ -17,8 +17,10 @@ enum class DraftChannel(val key: String, val label: String, val sendButtonLabel:
 
 enum class DraftOutcome(val key: String) {
     SENT("sent"),
+    HANDED_OFF("handed_off"),
     EDITED("edited"),
     DISCARDED("discarded"),
+    USER_ABANDONED("user_abandoned"),
 }
 
 data class OutboundDraftSeed(

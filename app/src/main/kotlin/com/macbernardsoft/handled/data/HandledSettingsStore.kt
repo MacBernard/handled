@@ -6,6 +6,22 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+enum class PreActivityAlertMode(
+    val key: String,
+    val label: String,
+    val offsetsMinutes: List<Int>,
+) {
+    OFF("off", "Off", emptyList()),
+    MIN_30("30m", "30 min", listOf(30)),
+    MIN_15("15m", "15 min", listOf(15)),
+    BOTH("both", "Both", listOf(30, 15));
+
+    companion object {
+        fun fromKey(key: String?): PreActivityAlertMode =
+            entries.firstOrNull { it.key == key } ?: MIN_30
+    }
+}
+
 data class HandledSettings(
     val provisionalThreshold: Float = ExtractionConfig.DEFAULT_PROVISIONAL_THRESHOLD,
     val autoConfirmThreshold: Float = ExtractionConfig.DEFAULT_AUTO_CONFIRM_THRESHOLD,
@@ -13,6 +29,7 @@ data class HandledSettings(
     val showLockScreenToday: Boolean = true,
     val smsIngestionEnabled: Boolean = false,
     val useOnDeviceModel: Boolean = false,
+    val preActivityAlertMode: PreActivityAlertMode = PreActivityAlertMode.MIN_30,
 ) {
     fun toExtractionConfig(): ExtractionConfig = ExtractionConfig(
         provisionalThreshold = provisionalThreshold,
@@ -69,6 +86,11 @@ class HandledSettingsStore(context: Context) {
         _settings.value = readCurrent()
     }
 
+    fun setPreActivityAlertMode(mode: PreActivityAlertMode) {
+        prefs.edit().putString(KEY_PRE_ACTIVITY_ALERT_MODE, mode.key).apply()
+        _settings.value = readCurrent()
+    }
+
     private fun readCurrent(): HandledSettings = HandledSettings(
         provisionalThreshold = prefs.getFloat(
             KEY_PROVISIONAL_THRESHOLD,
@@ -82,6 +104,9 @@ class HandledSettingsStore(context: Context) {
         showLockScreenToday = prefs.getBoolean(KEY_SHOW_LOCK_SCREEN_TODAY, true),
         smsIngestionEnabled = prefs.getBoolean(KEY_SMS_INGESTION_ENABLED, false),
         useOnDeviceModel = prefs.getBoolean(KEY_USE_ON_DEVICE_MODEL, false),
+        preActivityAlertMode = PreActivityAlertMode.fromKey(
+            prefs.getString(KEY_PRE_ACTIVITY_ALERT_MODE, PreActivityAlertMode.MIN_30.key),
+        ),
     )
 
     companion object {
@@ -92,5 +117,6 @@ class HandledSettingsStore(context: Context) {
         private const val KEY_SHOW_LOCK_SCREEN_TODAY = "show_lock_screen_today"
         private const val KEY_SMS_INGESTION_ENABLED = "sms_ingestion_enabled"
         private const val KEY_USE_ON_DEVICE_MODEL = "use_on_device_model"
+        private const val KEY_PRE_ACTIVITY_ALERT_MODE = "pre_activity_alert_mode"
     }
 }

@@ -10,6 +10,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -48,17 +50,21 @@ import androidx.core.content.ContextCompat
 import com.macbernardsoft.handled.BuildConfig
 import com.macbernardsoft.handled.data.AllowedPackageEntity
 import com.macbernardsoft.handled.data.HandledSettings
+import com.macbernardsoft.handled.data.PreActivityAlertMode
 import com.macbernardsoft.handled.extract.GemmaModelManager
+import com.macbernardsoft.handled.schedule.PreActivityAlarmScheduler
 import com.macbernardsoft.handled.ui.components.HandledCard
+import com.macbernardsoft.handled.ui.components.HandledChip
 import com.macbernardsoft.handled.ui.components.HandledPrimaryButton
 import com.macbernardsoft.handled.ui.components.HandledSecondaryButton
+import com.macbernardsoft.handled.ui.theme.ConfidenceHighDot
 import com.macbernardsoft.handled.ui.theme.FlagshipError
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsTab(
     settings: HandledSettings,
@@ -67,6 +73,7 @@ fun SettingsTab(
     onAutoConfirmThresholdChange: (Float) -> Unit,
     onAskBeforeSchedulingChange: (Boolean) -> Unit,
     onLockScreenTodayChange: (Boolean) -> Unit,
+    onPreActivityAlertModeChange: (PreActivityAlertMode) -> Unit = {},
     onSmsIngestionChange: (Boolean) -> Unit,
     onUseOnDeviceModelChange: (Boolean) -> Unit,
     onTogglePackage: (String, Boolean) -> Unit,
@@ -194,6 +201,55 @@ fun SettingsTab(
                     onValueChange = onAutoConfirmThresholdChange,
                     valueRange = 0.50f..0.95f,
                     steps = 8,
+                )
+            }
+        }
+
+        item(key = "pre_activity_alarm_card") {
+            HandledCard {
+                Text(
+                    text = "Pre-activity alert (alarm ring)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Separate from your gentle T-1h / T-15m reminders. Fires an insistent alarm ring on Android's ALARM stream with a full-screen card over a locked screen until you tap Done, Snooze 10 min, or Open source.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    PreActivityAlertMode.entries.forEach { mode ->
+                        val selected = settings.preActivityAlertMode == mode
+                        HandledChip(
+                            text = mode.label,
+                            dotColor = if (selected) ConfidenceHighDot else null,
+                            onClick = { onPreActivityAlertModeChange(mode) },
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "Do Not Disturb: Android may mute alarms unless alarms are allowed to interrupt DND. Verify \"Override Do Not Disturb\" on the Activity alarms channel below.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                HandledSecondaryButton(
+                    text = "Allow Activity alarms to bypass DND",
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                PreActivityAlarmScheduler.buildChannelDndSettingsIntent(context),
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }

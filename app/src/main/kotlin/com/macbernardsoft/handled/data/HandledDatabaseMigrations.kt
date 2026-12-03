@@ -283,6 +283,23 @@ object HandledDatabaseMigrations {
         }
     }
 
+    /**
+     * Prompt S1 + S2 schema upgrade (v8 -> v9):
+     * - `scheduled_entries.source_package`, `sender_identifier`, `source_uri` for direct source deep links
+     * - `extraction_log.alert_type`, `alert_offset_minutes`, `alert_fired_at`, `alert_user_action` for pre-alarm telemetry
+     */
+    val MIGRATION_8_9 = object : Migration(8, 9) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            addColumnIfMissing(db, "scheduled_entries", "source_package", "TEXT")
+            addColumnIfMissing(db, "scheduled_entries", "sender_identifier", "TEXT")
+            addColumnIfMissing(db, "scheduled_entries", "source_uri", "TEXT")
+            addColumnIfMissing(db, "extraction_log", "alert_type", "TEXT")
+            addColumnIfMissing(db, "extraction_log", "alert_offset_minutes", "INTEGER")
+            addColumnIfMissing(db, "extraction_log", "alert_fired_at", "INTEGER")
+            addColumnIfMissing(db, "extraction_log", "alert_user_action", "TEXT")
+        }
+    }
+
     val ALL_MIGRATIONS: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -291,5 +308,6 @@ object HandledDatabaseMigrations {
         MIGRATION_5_6,
         MIGRATION_6_7,
         MIGRATION_7_8,
+        MIGRATION_8_9,
     )
 }

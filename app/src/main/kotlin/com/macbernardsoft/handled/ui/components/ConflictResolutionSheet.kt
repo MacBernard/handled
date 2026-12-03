@@ -165,18 +165,30 @@ fun ConflictResolutionSheet(
                 }
             }
 
-            // 3) Cancel (with user-approved polite cancellation draft; never auto-sent)
+            // 3) Cancel (S3: straight to channel on approval; F4 calendar entries stay strictly read-only)
+            val isCalendarReadOnly = entry.sourcePackage.equals("calendar", ignoreCase = true)
             OptionCard(
                 number = "3",
                 title = ConflictOption.CANCEL.label,
-                subtitle = if (advice.politeCancelDraft != null) {
-                    "Remove this commitment and review a polite message before you send it."
-                } else {
-                    "Remove this commitment from your schedule."
+                subtitle = when {
+                    isCalendarReadOnly ->
+                        "Calendar-sourced events are strictly read-only in Handled — no calendar changes or chat messages are sent."
+                    advice.politeCancelDraft != null ->
+                        "Remove this commitment and send or open the exact source chat with your approved cancellation message."
+                    else ->
+                        "Remove this commitment from your schedule."
                 },
                 isRecommended = advice.recommendedOption == ConflictOption.CANCEL,
             ) {
-                if (advice.politeCancelDraft != null) {
+                if (isCalendarReadOnly) {
+                    HandledCard(contentPadding = 12.dp, cornerRadius = 16.dp) {
+                        Text(
+                            text = "Action summary only: edit or cancel \"${entry.title}\" directly in your Calendar app.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else if (advice.politeCancelDraft != null) {
                     if (!showCancelComposer) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -197,23 +209,15 @@ fun ConflictResolutionSheet(
                         OutlinedTextField(
                             value = cancelDraftText,
                             onValueChange = { cancelDraftText = it },
-                            label = { Text("Polite message (sent only when you confirm)") },
+                            label = { Text("Polite message (sent or opened straight to channel)") },
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         HandledPrimaryButton(
-                            text = "Approve & send via messaging app",
+                            text = "Approve & send cancellation",
                             onClick = {
                                 val textToSend = cancelDraftText.trim()
-                                onCancelEntry(textToSend)
-                                if (textToSend.isNotEmpty()) {
-                                    val share = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, textToSend)
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    }
-                                    context.startActivity(Intent.createChooser(share, "Send cancellation to ${entry.person}"))
-                                }
+                                onCancelEntry(textToSend.ifEmpty { null })
                             },
                             modifier = Modifier.fillMaxWidth(),
                         )

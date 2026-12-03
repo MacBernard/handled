@@ -248,7 +248,7 @@ object PreActivityAlarmNotifier {
         val openSourcePi = buildActionPi(appCtx, entry.id, offsetMinutes, firedAtMillis, PreActivityAlarmActionReceiver.ACTION_OPEN_SOURCE, 3)
 
         val builder = NotificationCompat.Builder(appCtx, HandledNotificationChannels.CHANNEL_ACTIVITY_ALARMS)
-            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setSmallIcon(R.mipmap.ic_launcher_monochrome)
             .setContentTitle("${entry.title} ($label)")
             .setContentText("$timeText$locationPart")
             .setStyle(

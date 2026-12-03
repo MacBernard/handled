@@ -62,7 +62,7 @@ object LockScreenTodayNotifier {
             appContext,
             HandledNotificationChannels.CHANNEL_LOCKSCREEN_TODAY,
         )
-            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setSmallIcon(R.mipmap.ic_launcher_monochrome)
             .setContentTitle("Today's plan")
             .setContentText(
                 if (items.isEmpty()) {

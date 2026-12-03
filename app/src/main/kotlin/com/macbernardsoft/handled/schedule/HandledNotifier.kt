@@ -43,7 +43,7 @@ class HandledNotifier(private val context: Context) {
         val fullScreenConfirmIntent = buildConfirmActivityIntent(entry.id)
 
         val notification = NotificationCompat.Builder(context, HandledNotificationChannels.CHANNEL_PROVISIONAL)
-            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setSmallIcon(R.mipmap.ic_launcher_monochrome)
             .setContentTitle(confirmTitle)
             .setContentText(summaryLine)
             .setStyle(NotificationCompat.BigTextStyle().bigText(summaryLine))

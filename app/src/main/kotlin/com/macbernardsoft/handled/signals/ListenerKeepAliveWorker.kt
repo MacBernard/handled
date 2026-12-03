@@ -92,7 +92,7 @@ class ListenerKeepAliveWorker(
             context,
             HandledNotificationChannels.CHANNEL_LISTENER_KEEPALIVE,
         )
-            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setSmallIcon(R.mipmap.ic_launcher_monochrome)
             .setContentTitle("Handled paused watching messages")
             .setContentText("Notification access was turned off by the system. Tap to re-enable.")
             .setPriority(NotificationCompat.PRIORITY_LOW)

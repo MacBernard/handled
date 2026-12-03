@@ -129,7 +129,7 @@ class TravelHoldAlarmReceiver : BroadcastReceiver() {
         val body = "Leave now for ${leg.destination} (dep. $departText · est. ${leg.estimatedDriveMinutes}m drive + ${leg.arrivalBufferMinutes}m buffer)."
 
         val notification = NotificationCompat.Builder(context, HandledNotificationChannels.CHANNEL_FULL_ALARM)
-            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setSmallIcon(R.mipmap.ic_launcher_monochrome)
             .setContentTitle("Travel hold · ${leg.label}")
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))

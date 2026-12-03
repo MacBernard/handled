@@ -80,7 +80,7 @@ class WeeklyDigestWorker(
         }
 
         val notification = NotificationCompat.Builder(context, HandledNotificationChannels.CHANNEL_WEEKLY_DIGEST)
-            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setSmallIcon(R.mipmap.ic_launcher_monochrome)
             .setContentTitle("Sunday pending digest")
             .setContentText(summary)
             .setStyle(NotificationCompat.BigTextStyle().bigText(summary))

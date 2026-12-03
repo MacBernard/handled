@@ -84,6 +84,9 @@ fun DiagnosticsScreen(
             HandledPermissionInspector.inspect(context, preferences.getSkippedPermissions()),
         )
     }
+    var batteryExempt by remember {
+        mutableStateOf(HandledPermissionInspector.isBatteryOptimizationExempt(context))
+    }
     var pendingRuntimePermission by remember { mutableStateOf<HandledPermission?>(null) }
 
     fun refresh() {
@@ -95,6 +98,7 @@ fun DiagnosticsScreen(
             }
         }
         snapshot = HandledPermissionInspector.inspect(context, preferences.getSkippedPermissions())
+        batteryExempt = HandledPermissionInspector.isBatteryOptimizationExempt(context)
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -197,6 +201,55 @@ fun DiagnosticsScreen(
                         }
                     },
                 )
+            }
+
+            // Prompt R2: Explicit battery optimization exemption status card
+            HandledCard(
+                contentPadding = 16.dp,
+                borderColor = if (batteryExempt) {
+                    MaterialTheme.colorScheme.outlineVariant
+                } else {
+                    FlagshipError.copy(alpha = 0.5f)
+                },
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Battery optimization exemption",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    HandledChip(
+                        text = if (batteryExempt) "Exempt" else "Restricted",
+                        dotColor = if (batteryExempt) ConfidenceHighDot else FlagshipError,
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = if (batteryExempt) {
+                        "Handled is exempt from battery restrictions so Android and OEM managers (such as XOS / MIUI) will not silently kill the notification listener."
+                    } else {
+                        "Battery optimization is active for Handled. Aggressive OEM battery managers can silently kill notification capture until Handled is exempted."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!batteryExempt) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HandledPrimaryButton(
+                        text = "Allow unrestricted background use",
+                        onClick = {
+                            context.startActivity(
+                                HandledPermissionInspector.buildBatteryExemptionIntent(context),
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
 
             // Prompt H4 #4: Calendar sync diagnostics section

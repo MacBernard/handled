@@ -47,7 +47,29 @@ import com.macbernardsoft.handled.ui.theme.ConfidenceLowDot
 import com.macbernardsoft.handled.ui.theme.FlagshipError
 import com.macbernardsoft.handled.ui.theme.WordmarkTextStyle
 
-private const val TOTAL_STEPS = 7 // 0 = Welcome, 1..5 = Permissions, 6 = Privacy Promise
+// Steps: 0 = Welcome, 1 = POST_NOTIFICATIONS, 2 = NOTIFICATION_LISTENER,
+// 3 = Battery Exemption (Prompt R2), 4 = READ_CALL_LOG, 5 = READ_CALENDAR,
+// 6 = SCHEDULE_EXACT_ALARM, 7 = Privacy Promise
+private const val TOTAL_STEPS = 8
+private const val STEP_BATTERY_EXEMPTION = 3
+
+private fun permissionForOnboardingStep(step: Int): HandledPermission? = when (step) {
+    1 -> HandledPermission.POST_NOTIFICATIONS
+    2 -> HandledPermission.NOTIFICATION_LISTENER
+    4 -> HandledPermission.READ_CALL_LOG
+    5 -> HandledPermission.READ_CALENDAR
+    6 -> HandledPermission.SCHEDULE_EXACT_ALARM
+    else -> null
+}
+
+private fun permissionOrdinalForStep(step: Int): Int = when (step) {
+    1 -> 1
+    2 -> 2
+    4 -> 3
+    5 -> 4
+    6 -> 5
+    else -> 0
+}
 
 @Composable
 fun OnboardingScreen(
@@ -62,6 +84,9 @@ fun OnboardingScreen(
     var snapshot by remember {
         mutableStateOf(HandledPermissionInspector.inspect(context, skippedPermissions))
     }
+    var batteryExempt by remember {
+        mutableStateOf(HandledPermissionInspector.isBatteryOptimizationExempt(context))
+    }
     var lastRequestedPermission by remember { mutableStateOf<HandledPermission?>(null) }
     var listenerNeedsConfirmation by rememberSaveable { mutableStateOf(false) }
 
@@ -75,6 +100,7 @@ fun OnboardingScreen(
         }
         skippedPermissions = preferences.getSkippedPermissions()
         snapshot = HandledPermissionInspector.inspect(context, skippedPermissions)
+        batteryExempt = HandledPermissionInspector.isBatteryOptimizationExempt(context)
         if (snapshot.diagnosticFor(HandledPermission.NOTIFICATION_LISTENER).isGranted) {
             listenerNeedsConfirmation = false
         }
@@ -93,7 +119,7 @@ fun OnboardingScreen(
                 preferences.clearSkipped(requested)
             }
             refreshSnapshot()
-            if (granted && currentStep in 1..5) {
+            if (granted && permissionForOnboardingStep(currentStep) != null) {
                 currentStep += 1
             }
         }
@@ -150,18 +176,19 @@ fun OnboardingScreen(
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                when (currentStep) {
-                    0 -> WelcomeStepContent()
-                    in 1..5 -> {
-                        val permission = HandledPermission.onboardingOrder[currentStep - 1]
-                        val diagnostic = snapshot.diagnosticFor(permission)
+                val stepPermission = permissionForOnboardingStep(currentStep)
+                when {
+                    currentStep == 0 -> WelcomeStepContent()
+                    currentStep == STEP_BATTERY_EXEMPTION -> BatteryExemptionStepContent(isExempt = batteryExempt)
+                    stepPermission != null -> {
+                        val diagnostic = snapshot.diagnosticFor(stepPermission)
                         PermissionStepContent(
-                            stepIndex = currentStep,
-                            permission = permission,
+                            stepIndex = permissionOrdinalForStep(currentStep),
+                            permission = stepPermission,
                             isGranted = diagnostic.isGranted,
                             exactAlarmMode = snapshot.exactAlarmMode,
                             listenerNeedsConfirmation =
-                                permission == HandledPermission.NOTIFICATION_LISTENER &&
+                                stepPermission == HandledPermission.NOTIFICATION_LISTENER &&
                                     listenerNeedsConfirmation &&
                                     !diagnostic.isGranted,
                         )
@@ -172,31 +199,58 @@ fun OnboardingScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            when (currentStep) {
-                0 -> {
+            val actionPermission = permissionForOnboardingStep(currentStep)
+            when {
+                currentStep == 0 -> {
                     HandledPrimaryButton(
                         text = "Get started",
                         onClick = { currentStep = 1 },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                in 1..5 -> {
-                    val permission = HandledPermission.onboardingOrder[currentStep - 1]
-                    val isGranted = snapshot.diagnosticFor(permission).isGranted
+                currentStep == STEP_BATTERY_EXEMPTION -> {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        HandledPrimaryButton(
+                            text = if (batteryExempt) "Continue" else "Keep Handled unrestricted",
+                            onClick = {
+                                if (batteryExempt) {
+                                    currentStep += 1
+                                } else {
+                                    context.startActivity(
+                                        HandledPermissionInspector.buildBatteryExemptionIntent(context),
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (!batteryExempt) {
+                            HandledSecondaryButton(
+                                text = "Skip for now",
+                                onClick = { currentStep += 1 },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+                actionPermission != null -> {
+                    val isGranted = snapshot.diagnosticFor(actionPermission).isGranted
 
                     PermissionStepActions(
-                        permission = permission,
+                        permission = actionPermission,
                         isGranted = isGranted,
                         onPrimaryAction = {
                             if (isGranted) {
-                                preferences.clearSkipped(permission)
+                                preferences.clearSkipped(actionPermission)
                                 refreshSnapshot()
                                 currentStep += 1
                             } else {
-                                when (permission) {
+                                when (actionPermission) {
                                     HandledPermission.POST_NOTIFICATIONS -> {
                                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                            lastRequestedPermission = permission
+                                            lastRequestedPermission = actionPermission
                                             runtimePermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                         } else {
                                             context.startActivity(
@@ -211,11 +265,11 @@ fun OnboardingScreen(
                                         )
                                     }
                                     HandledPermission.READ_CALL_LOG -> {
-                                        lastRequestedPermission = permission
+                                        lastRequestedPermission = actionPermission
                                         runtimePermissionLauncher.launch(Manifest.permission.READ_CALL_LOG)
                                     }
                                     HandledPermission.READ_CALENDAR -> {
-                                        lastRequestedPermission = permission
+                                        lastRequestedPermission = actionPermission
                                         runtimePermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
                                     }
                                     HandledPermission.SCHEDULE_EXACT_ALARM -> {
@@ -227,7 +281,7 @@ fun OnboardingScreen(
                             }
                         },
                         onSkip = {
-                            preferences.markSkipped(permission)
+                            preferences.markSkipped(actionPermission)
                             listenerNeedsConfirmation = false
                             refreshSnapshot()
                             currentStep += 1
@@ -399,6 +453,42 @@ private fun PermissionStepActions(
             )
         }
     }
+}
+
+@Composable
+private fun BatteryExemptionStepContent(isExempt: Boolean) {
+    HandledChip(
+        text = if (isExempt) "Background reliability · Exempt" else "Background reliability",
+        dotColor = if (isExempt) ConfidenceHighDot else ConfidenceLowDot,
+    )
+
+    Spacer(modifier = Modifier.height(16.dp))
+
+    Text(
+        text = "Keep Handled awake",
+        style = MaterialTheme.typography.headlineLarge,
+        color = MaterialTheme.colorScheme.onSurface,
+    )
+
+    Spacer(modifier = Modifier.height(12.dp))
+
+    Text(
+        text = "Exempt Handled from battery optimization so Android and phone battery managers do not silently stop message capture in the background.",
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
+    Spacer(modifier = Modifier.height(20.dp))
+
+    StatusNoticeCard(
+        title = if (isExempt) "Unrestricted background access active" else "Recommended on Infinix XOS, Samsung & Xiaomi",
+        body = if (isExempt) {
+            "Handled will stay bound to incoming message notifications without being killed in the background."
+        } else {
+            "Handled runs a lightweight listener with zero network traffic. Exempting it prevents silent battery kills while using negligible power."
+        },
+        isPositive = isExempt,
+    )
 }
 
 @Composable

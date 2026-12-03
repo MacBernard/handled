@@ -8,9 +8,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.macbernardsoft.handled.BuildConfig
 
 /**
  * Verbatim privacy promise displayed on the final onboarding screen.
@@ -275,6 +277,33 @@ object HandledPermissionInspector {
             }
         }
         return buildAppDetailsSettingsIntent(context)
+    }
+
+    fun isBatteryOptimizationExempt(context: Context): Boolean {
+        val pm = context.getSystemService(PowerManager::class.java) ?: return false
+        return pm.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
+    fun buildBatteryExemptionIntent(context: Context): Intent {
+        if (BuildConfig.ALLOW_DIRECT_BATTERY_EXEMPTION_PROMPT) {
+            val direct = Intent(
+                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:${context.packageName}"),
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (direct.resolveActivity(context.packageManager) != null) {
+                return direct
+            }
+        }
+        val settingsList = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return if (settingsList.resolveActivity(context.packageManager) != null) {
+            settingsList
+        } else {
+            buildAppDetailsSettingsIntent(context)
+        }
     }
 
     fun buildAppDetailsSettingsIntent(context: Context): Intent =

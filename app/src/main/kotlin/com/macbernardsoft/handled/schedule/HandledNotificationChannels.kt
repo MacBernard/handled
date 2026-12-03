@@ -19,6 +19,7 @@ object HandledNotificationChannels {
     private const val LEGACY_CHANNEL_LOCKSCREEN_TODAY_V2 = "handled_lockscreen_today_v2"
     const val CHANNEL_LOCKSCREEN_TODAY = "handled_lockscreen_today_v3"
     const val CHANNEL_WEEKLY_DIGEST = "handled_weekly_digest_v1"
+    const val CHANNEL_LISTENER_KEEPALIVE = "handled_listener_keepalive_v1"
 
     fun ensureCreated(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -89,6 +90,16 @@ object HandledNotificationChannels {
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
                 description = "Weekly Sunday evening review of unanswered commitments, unsent drafts, and bill flags."
+            },
+            NotificationChannel(
+                CHANNEL_LISTENER_KEEPALIVE,
+                "Listener health alerts",
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = "Silent alert (at most once per day) if Android revokes Handled's notification access."
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
             },
         )
         manager.createNotificationChannels(channels)

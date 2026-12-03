@@ -5,6 +5,22 @@ plugins {
   alias(libs.plugins.ksp)
 }
 
+fun resolveGitVersionCode(): Int {
+  return try {
+    val proc = ProcessBuilder("git", "rev-list", "--count", "HEAD")
+      .directory(rootProject.projectDir)
+      .redirectErrorStream(true)
+      .start()
+    val count = proc.inputStream.bufferedReader().readText().trim().toIntOrNull()
+    proc.waitFor()
+    (count ?: 1).coerceAtLeast(1) + 10
+  } catch (_: Exception) {
+    20
+  }
+}
+
+val computedVersionCode = resolveGitVersionCode()
+
 android {
   namespace = "com.macbernardsoft.handled"
   compileSdk = 36
@@ -12,11 +28,14 @@ android {
     applicationId = "com.macbernardsoft.handled"
     minSdk = 26
     targetSdk = 35
-    versionCode = 1
-    versionName = "1.0"
-    // Prompt F5: READ_SMS ingestion is gated to sideloaded builds only.
+    versionCode = computedVersionCode
+    versionName = "1.0.$computedVersionCode"
+    // Prompt F5 + H1: READ_SMS ingestion is gated to sideloaded builds only.
     // Google Play restricts READ_SMS to the default SMS handler, so Play release builds set this to false.
     buildConfigField("boolean", "ENABLE_SIDELOAD_SMS_INGESTION", "true")
+    // Prompt R2: Direct ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS dialog is sideload-only;
+    // Play builds deep-link to system battery optimization settings instead.
+    buildConfigField("boolean", "ALLOW_DIRECT_BATTERY_EXEMPTION_PROMPT", "true")
   }
 
   buildTypes {
@@ -24,6 +43,7 @@ android {
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       buildConfigField("boolean", "ENABLE_SIDELOAD_SMS_INGESTION", "false")
+      buildConfigField("boolean", "ALLOW_DIRECT_BATTERY_EXEMPTION_PROMPT", "false")
     }
   }
   compileOptions {

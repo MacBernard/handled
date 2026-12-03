@@ -13,6 +13,7 @@ import com.macbernardsoft.handled.schedule.HandledNotificationChannels
 import com.macbernardsoft.handled.schedule.LockScreenTodayNotifier
 import com.macbernardsoft.handled.schedule.SurfaceRefreshReceiver
 import com.macbernardsoft.handled.schedule.SurfaceRefreshScheduler
+import com.macbernardsoft.handled.signals.ListenerKeepAliveScheduler
 import com.macbernardsoft.handled.signals.SmsInboxObserver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +41,7 @@ class HandledApplication : Application() {
         DailyBriefingScheduler.scheduleDailyBriefing(this)
         SurfaceRefreshScheduler.scheduleAll(this)
         WeeklyDigestScheduler.scheduleSundayEvening(this)
+        ListenerKeepAliveScheduler.scheduleEvery15Minutes(this)
         VaultStorageManager(this).clearOldPreviews()
         calendarObserver.registerIfPermitted()
         smsInboxObserver.syncRegistration()

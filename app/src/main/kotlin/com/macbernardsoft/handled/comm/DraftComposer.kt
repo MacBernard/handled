@@ -33,6 +33,7 @@ data class OutboundDraftSeed(
     val sourcePackage: String? = null,
     val senderKey: String? = null,
     val defaultChannel: DraftChannel = DraftChannel.REPLY,
+    val prefilledBodyOverride: String? = null,
 )
 
 data class ComposedDraft(
@@ -53,7 +54,8 @@ object DraftComposer {
 
         val subject = "Re: $cleanTitle ($timeText)"
 
-        val body = when (channel) {
+        val overrideBody = seed.prefilledBodyOverride?.trim()?.takeIf { it.isNotEmpty() }
+        val body = overrideBody ?: when (channel) {
             DraftChannel.EMAIL -> buildString {
                 appendLine(greeting)
                 appendLine()

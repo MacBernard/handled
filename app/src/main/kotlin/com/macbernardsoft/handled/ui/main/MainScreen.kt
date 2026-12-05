@@ -40,6 +40,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
+import com.macbernardsoft.handled.Corrections
 import com.macbernardsoft.handled.DebugSignals
 import com.macbernardsoft.handled.Diagnostics
 import com.macbernardsoft.handled.HandledApplication
@@ -173,6 +174,11 @@ fun MainScreen(
     val awaitingReplyEmails by remember(db) { db.emailDao().observeAwaitingReply() }
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val emailAccountsById = remember(emailAccounts) { emailAccounts.associateBy { it.id } }
+    val gatekeeperStore = remember(context) { com.macbernardsoft.handled.schedule.AttentionGatekeeperStore(context) }
+    val gatekeeperRules by gatekeeperStore.rules.collectAsStateWithLifecycle()
+    val dailyLedger = remember(extractionLogs) {
+        PrecisionAnalytics.buildDailyAuditLedger(extractionLogs)
+    }
     val settings by settingsStore.settings.collectAsStateWithLifecycle()
 
     val weeklyDigest = remember(confirmedEntries, provisionalEntries, extractionLogs, recentSignals) {
@@ -274,6 +280,7 @@ fun MainScreen(
                             confirmedEntries = confirmedEntries,
                             calendarEvents = calendarEvents,
                             travelItineraries = travelItineraries,
+                            recentSignals = recentSignals,
                             awaitingReplyEmails = awaitingReplyEmails,
                             emailAccountsById = emailAccountsById,
                             autoThreshold = settings.autoConfirmThreshold,
@@ -322,6 +329,7 @@ fun MainScreen(
                         2 -> RecordsTab(
                             initialSectionIndex = recordsSubSection,
                             digest = weeklyDigest,
+                            dailyLedger = dailyLedger,
                             expenses = expenses,
                             vaultFiles = vaultFiles,
                             contacts = contacts,
@@ -518,6 +526,14 @@ fun MainScreen(
                             },
                             onOpenDiagnostics = { onItemClick(Diagnostics) },
                             onOpenDebugSignals = { onItemClick(DebugSignals) },
+                            onOpenCorrections = { onItemClick(Corrections) },
+                            gatekeeperRules = gatekeeperRules,
+                            onAddGatekeeperRule = { kind, matchType, value ->
+                                gatekeeperStore.addRule(kind, matchType, value)
+                            },
+                            onRemoveGatekeeperRule = { ruleId ->
+                                gatekeeperStore.removeRule(ruleId)
+                            },
                             onTriggerBriefingNow = { DailyBriefingScheduler.triggerNow(context) },
                             onExplicitResetLocalData = {
                                 scope.launch(Dispatchers.IO) {

@@ -386,6 +386,19 @@ object HandledDatabaseMigrations {
         }
     }
 
+    /**
+     * Prompt P2 + P3 schema upgrade (v12 -> v13):
+     * - `scheduled_entries.triage_priority` (NOW / TODAY / BACKGROUND)
+     * - `scheduled_entries.is_owed_to_you` and `owed_nudge_draft` for P3 follow-up chasing
+     */
+    val MIGRATION_12_13 = object : Migration(12, 13) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            addColumnIfMissing(db, "scheduled_entries", "triage_priority", "TEXT NOT NULL DEFAULT 'TODAY'")
+            addColumnIfMissing(db, "scheduled_entries", "is_owed_to_you", "INTEGER NOT NULL DEFAULT 0")
+            addColumnIfMissing(db, "scheduled_entries", "owed_nudge_draft", "TEXT")
+        }
+    }
+
     val ALL_MIGRATIONS: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -398,5 +411,6 @@ object HandledDatabaseMigrations {
         MIGRATION_9_10,
         MIGRATION_10_11,
         MIGRATION_11_12,
+        MIGRATION_12_13,
     )
 }

@@ -24,21 +24,56 @@ class ScheduleCoordinator(
     private val appContext = context.applicationContext
 
     fun onEntryCreated(entry: ScheduledEntryEntity) {
+        // Prompt P2 #2: BACKGROUND items never ring or post notifications.
+        val priority = TriagePriority.fromKey(entry.triagePriority)
+        if (priority == TriagePriority.BACKGROUND) {
+            refreshAllSurfaces()
+            return
+        }
+
         when (entry.status) {
             ScheduledEntryEntity.STATUS_CONFIRMED -> {
-                scheduler.scheduleForConfirmedEntry(entry)
-                preAlarmScheduler.scheduleForEntry(entry)
+                if (!entry.isOwedToYou) {
+                    scheduler.scheduleForConfirmedEntry(entry)
+                    preAlarmScheduler.scheduleForEntry(entry)
+                }
                 // Prompt F1: high-confidence commitments (0.80+) automatically check for >=30m overlap.
-                if (entry.confidence >= ConflictCounselor.AUTO_SHEET_CONFIDENCE_THRESHOLD) {
+                if (!entry.isOwedToYou && entry.confidence >= ConflictCounselor.AUTO_SHEET_CONFIDENCE_THRESHOLD) {
                     CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                         checkAndNotifyConflictIfNeeded(entry)
                     }
                 }
             }
             ScheduledEntryEntity.STATUS_PROVISIONAL -> {
-                // Prompt H2: Instant heads-up confirmation banner (posted at most once per entry).
-                if (!entry.headsUpPosted) {
+                // Prompt P2 #2 & #4: Only NOW priority posts instant heads-up; mute non-alarms during calendar meetings.
+                if (!entry.headsUpPosted && priority == TriagePriority.NOW) {
                     CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                        val now = System.currentTimeMillis()
+                        val calEvents = database.calendarEventDao().getInRange(
+                            now - (12L * 60L * 60L * 1000L),
+                            now + (12L * 60L * 60L * 1000L),
+                        )
+                        if (AttentionGatekeeper.isUserInActiveCalendarEvent(calEvents, now)) {
+                            database.extractionLogDao().insert(
+                                ExtractionLogEntity(
+                                    signalId = entry.sourceSignalId,
+                                    packageName = entry.sourcePackage ?: "handled.gatekeeper",
+                                    sender = entry.person,
+                                    inputText = entry.title,
+                                    engineName = "attention_gatekeeper_v1",
+                                    candidatePerson = entry.person,
+                                    candidateAction = entry.title,
+                                    candidateDateTime = entry.scheduledFor,
+                                    confidence = entry.confidence,
+                                    tier = "MUTED_IN_MEETING",
+                                    outcome = ExtractionLogEntity.OUTCOME_SUPPRESSED,
+                                    reasoning = "Non-alarm confirmation batched silently while calendar shows active meeting.",
+                                    scheduledEntryId = entry.id,
+                                    createdAt = now,
+                                ),
+                            )
+                            return@launch
+                        }
                         val fresh = database.scheduledEntryDao().getById(entry.id) ?: entry
                         if (!fresh.headsUpPosted && fresh.status == ScheduledEntryEntity.STATUS_PROVISIONAL) {
                             database.scheduledEntryDao().markHeadsUpPosted(fresh.id)
@@ -305,6 +340,14 @@ class ScheduleCoordinator(
 
         when (stage) {
             ReminderStage.HEADS_UP -> {
+                // Prompt P2 #4: Non-alarm heads-up batches silently while user is in an active calendar meeting.
+                val calEvents = database.calendarEventDao().getInRange(
+                    now - (12L * 60L * 60L * 1000L),
+                    now + (12L * 60L * 60L * 1000L),
+                )
+                if (AttentionGatekeeper.isUserInActiveCalendarEvent(calEvents, now)) {
+                    return
+                }
                 database.scheduledEntryDao().updateReminderState(
                     entryId,
                     ScheduledEntryEntity.REMINDER_HEADS_UP_SENT,

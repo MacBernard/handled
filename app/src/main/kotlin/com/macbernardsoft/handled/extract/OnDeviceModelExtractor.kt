@@ -89,6 +89,7 @@ class OnDeviceModelExtractor(
     private val timeoutMillis: Long = DEFAULT_TIMEOUT_MS,
     private val requireExistingFileOnDisk: Boolean = true,
     private val inferenceDispatcher: CoroutineDispatcher = llmDispatcher,
+    private val fewShotProvider: suspend (sourceApp: String) -> List<UserFewShotExample> = { emptyList() },
 ) : ExtractionEngine {
 
     override val engineName: String = GemmaPromptAndParser.ENGINE_NAME
@@ -112,7 +113,8 @@ class OnDeviceModelExtractor(
         val path = modelFilePathProvider() ?: return null
         val activeRunner = runner ?: return null
 
-        val prompt = GemmaPromptAndParser.buildPrompt(signal, zoneId)
+        val userExamples = runCatching { fewShotProvider(signal.packageName) }.getOrDefault(emptyList())
+        val prompt = GemmaPromptAndParser.buildPrompt(signal, zoneId, userExamples = userExamples)
         val rawResponse = try {
             withTimeout(timeoutMillis) {
                 withContext(inferenceDispatcher) {
@@ -175,6 +177,7 @@ class OnDeviceModelExtractor(
             context: Context,
             isFeatureEnabled: () -> Boolean,
             fallback: ExtractionEngine,
+            fewShotProvider: suspend (sourceApp: String) -> List<UserFewShotExample> = { emptyList() },
         ): OnDeviceModelExtractor {
             val appCtx = context.applicationContext
             return OnDeviceModelExtractor(
@@ -183,6 +186,7 @@ class OnDeviceModelExtractor(
                 runner = MediaPipeGemmaRunner(appCtx),
                 onModelFailure = { reason -> GemmaModelManager.recordAutoDisableReason(appCtx, reason) },
                 fallback = fallback,
+                fewShotProvider = fewShotProvider,
             )
         }
     }

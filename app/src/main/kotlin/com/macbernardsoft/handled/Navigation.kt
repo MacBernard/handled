@@ -73,6 +73,7 @@ import com.macbernardsoft.handled.ui.components.TravelLogisticsSheet
 import com.macbernardsoft.handled.ui.components.TravelSheetTab
 import com.macbernardsoft.handled.ui.theme.ConfidenceHighDot
 import com.macbernardsoft.handled.ui.theme.ConfidenceLowDot
+import com.macbernardsoft.handled.ui.corrections.CorrectionsScreen
 import com.macbernardsoft.handled.ui.debug.DebugSignalsScreen
 import com.macbernardsoft.handled.ui.diagnostics.DiagnosticsScreen
 import com.macbernardsoft.handled.ui.main.MainScreen
@@ -326,6 +327,15 @@ fun MainNavigation(
             }
             entry<DebugSignals> {
                 DebugSignalsScreen(
+                    onBack = {
+                        if (backStack.size > 1) {
+                            backStack.removeLastOrNull()
+                        }
+                    },
+                )
+            }
+            entry<Corrections> {
+                CorrectionsScreen(
                     onBack = {
                         if (backStack.size > 1) {
                             backStack.removeLastOrNull()

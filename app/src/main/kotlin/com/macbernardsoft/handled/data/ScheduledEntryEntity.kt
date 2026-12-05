@@ -35,6 +35,9 @@ data class ScheduledEntryEntity(
     @ColumnInfo(name = "sender_key") val senderKey: String? = null,
     @ColumnInfo(name = "email_account_id") val emailAccountId: Long? = null,
     @ColumnInfo(name = "email_thread_id") val emailThreadId: String? = null,
+    @ColumnInfo(name = "triage_priority") val triagePriority: String = "TODAY",
+    @ColumnInfo(name = "is_owed_to_you") val isOwedToYou: Boolean = false,
+    @ColumnInfo(name = "owed_nudge_draft") val owedNudgeDraft: String? = null,
 ) {
     companion object {
         const val STATUS_CONFIRMED = "CONFIRMED"

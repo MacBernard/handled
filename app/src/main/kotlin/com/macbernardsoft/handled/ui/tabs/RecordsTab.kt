@@ -40,6 +40,7 @@ import com.macbernardsoft.handled.data.ExpenseEntity
 import com.macbernardsoft.handled.data.ExtractionLogEntity
 import com.macbernardsoft.handled.data.ScheduledEntryEntity
 import com.macbernardsoft.handled.data.VaultFileEntity
+import com.macbernardsoft.handled.extract.DailyLedgerEntry
 import com.macbernardsoft.handled.records.ReceiptParser
 import com.macbernardsoft.handled.records.WeeklyPendingDigest
 import com.macbernardsoft.handled.schedule.HandledNotifier
@@ -65,6 +66,7 @@ import java.util.Locale
 fun RecordsTab(
     initialSectionIndex: Int = 0,
     digest: WeeklyPendingDigest,
+    dailyLedger: List<DailyLedgerEntry> = emptyList(),
     expenses: List<ExpenseEntity>,
     vaultFiles: List<VaultFileEntity>,
     contacts: List<ContactEntity>,
@@ -149,8 +151,46 @@ fun RecordsTab(
         }
 
         when (selectedSection) {
-            // 0: Sunday Weekly Pending Digest
+            // 0: Sunday Weekly Pending Digest + P1 "What Handled did for you today" audit ledger
             0 -> {
+                item(key = "daily_audit_ledger") {
+                    HandledCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "What Handled did for you today",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            HandledChip(
+                                text = "${dailyLedger.size} action(s)",
+                                dotColor = if (dailyLedger.isNotEmpty()) ConfidenceHighDot else null,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        if (dailyLedger.isEmpty()) {
+                            Text(
+                                text = "Quiet so far today. Every automatic catch, schedule, reminder, digest, and suppression appears here in plain sentences.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            dailyLedger.take(12).forEach { row ->
+                                Text(
+                                    text = "• [${row.category}] ${row.sentence}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                            }
+                        }
+                    }
+                }
+
                 item(key = "digest_header") {
                     HandledCard {
                         Text(

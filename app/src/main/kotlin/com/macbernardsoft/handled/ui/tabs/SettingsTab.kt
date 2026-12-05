@@ -56,6 +56,9 @@ import com.macbernardsoft.handled.data.PreActivityAlertMode
 import com.macbernardsoft.handled.email.ImapCredentialPayload
 import com.macbernardsoft.handled.email.OAuthTokenPayload
 import com.macbernardsoft.handled.extract.GemmaModelManager
+import com.macbernardsoft.handled.schedule.GateRuleKind
+import com.macbernardsoft.handled.schedule.GateRuleMatchType
+import com.macbernardsoft.handled.schedule.GatekeeperRule
 import com.macbernardsoft.handled.schedule.HandledNotifier
 import com.macbernardsoft.handled.schedule.PreActivityAlarmScheduler
 import com.macbernardsoft.handled.ui.components.AddEmailAccountSheet
@@ -94,6 +97,10 @@ fun SettingsTab(
     onAddPackage: (String, String) -> Unit,
     onOpenDiagnostics: () -> Unit,
     onOpenDebugSignals: () -> Unit,
+    onOpenCorrections: () -> Unit = {},
+    gatekeeperRules: List<GatekeeperRule> = emptyList(),
+    onAddGatekeeperRule: (GateRuleKind, GateRuleMatchType, String) -> Unit = { _, _, _ -> },
+    onRemoveGatekeeperRule: (String) -> Unit = {},
     onTriggerBriefingNow: () -> Unit,
     onExplicitResetLocalData: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -106,6 +113,9 @@ fun SettingsTab(
     var showResetConfirmDialog by remember { mutableStateOf(false) }
     var showAddEmailSheet by remember { mutableStateOf(false) }
     var accountPendingRemoval by remember { mutableStateOf<EmailAccountEntity?>(null) }
+    var gateRuleKind by remember { mutableStateOf(GateRuleKind.ALWAYS_INTERRUPT) }
+    var gateMatchType by remember { mutableStateOf(GateRuleMatchType.SENDER) }
+    var gateRuleValue by remember { mutableStateOf("") }
 
     val ramCheck = remember(context) { GemmaModelManager.checkDeviceRam(context) }
     var installedModel by remember(context) { mutableStateOf(GemmaModelManager.getInstalledModel(context)) }
@@ -218,6 +228,111 @@ fun SettingsTab(
                     valueRange = 0.50f..0.95f,
                     steps = 8,
                 )
+            }
+        }
+
+        // Prompt P1 #4 & P2 #3: Corrections screen + Attention Gatekeeper rule builder
+        item(key = "pa_learning_and_gatekeeper_card") {
+            HandledCard {
+                Text(
+                    text = "Personalization & attention gatekeeper",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Handled learns from every Done, Change, and Dismiss action, and lets you set hard rules for who can interrupt you.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                HandledSecondaryButton(
+                    text = "Open Corrections (teach Handled)",
+                    onClick = onOpenCorrections,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text(
+                    text = "Always / Never interrupt rules",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    GateRuleKind.entries.forEach { k ->
+                        HandledChip(
+                            text = if (k == GateRuleKind.ALWAYS_INTERRUPT) "Always interrupt me for" else "Never interrupt me for",
+                            dotColor = if (gateRuleKind == k) ConfidenceHighDot else null,
+                            onClick = { gateRuleKind = k },
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    GateRuleMatchType.entries.forEach { mt ->
+                        HandledChip(
+                            text = mt.label,
+                            dotColor = if (gateMatchType == mt) ConfidenceHighDot else null,
+                            onClick = { gateMatchType = mt },
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = gateRuleValue,
+                    onValueChange = { gateRuleValue = it },
+                    label = {
+                        Text(
+                            when (gateMatchType) {
+                                GateRuleMatchType.SENDER -> "Sender name or email (e.g. Wife, Boss)"
+                                GateRuleMatchType.APP -> "App package or label (e.g. whatsapp)"
+                                GateRuleMatchType.KEYWORD -> "Keyword (e.g. urgent, flight, promo)"
+                            },
+                        )
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                HandledPrimaryButton(
+                    text = "Add gatekeeper rule",
+                    enabled = gateRuleValue.trim().isNotEmpty(),
+                    onClick = {
+                        onAddGatekeeperRule(gateRuleKind, gateMatchType, gateRuleValue.trim())
+                        gateRuleValue = ""
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                if (gatekeeperRules.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        gatekeeperRules.forEach { rule ->
+                            val prefix = if (rule.kind == GateRuleKind.ALWAYS_INTERRUPT) "Always" else "Never"
+                            HandledChip(
+                                text = "$prefix · ${rule.matchType.label}: ${rule.value} ×",
+                                dotColor = if (rule.kind == GateRuleKind.ALWAYS_INTERRUPT) ConfidenceHighDot else FlagshipError,
+                                onClick = { onRemoveGatekeeperRule(rule.id) },
+                            )
+                        }
+                    }
+                }
             }
         }
 

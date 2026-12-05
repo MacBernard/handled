@@ -38,12 +38,36 @@ object GemmaPromptAndParser {
     fun buildPrompt(
         signal: SignalInput,
         zoneId: ZoneId = ZoneId.systemDefault(),
+        userExamples: List<UserFewShotExample> = emptyList(),
     ): String {
         val postedZdt = Instant.ofEpochMilli(signal.postedAt).atZone(zoneId)
         val dateStr = DateTimeFormatter.ofPattern("yyyy-MM-dd (EEEE)", Locale.US).format(postedZdt)
         val timeStr = DateTimeFormatter.ofPattern("HH:mm", Locale.US).format(postedZdt)
         val tzName = zoneId.id
         val senderLabel = if (signal.isSelf) "Self (user's own outgoing message)" else signal.sender.ifBlank { signal.title }
+
+        // Prompt P1 #3: Prepend up to 8 real past user examples from the same source app (capped at 8).
+        val cappedUserExamples = userExamples.take(PrecisionAnalytics.MAX_USER_FEW_SHOT_EXAMPLES)
+        val userMemoryBlock = if (cappedUserExamples.isEmpty()) {
+            ""
+        } else {
+            val dateFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US).withZone(zoneId)
+            val timeFmt = DateTimeFormatter.ofPattern("HH:mm", Locale.US).withZone(zoneId)
+            buildString {
+                appendLine("User's past decisions in this app (learn their phrasing & habits):")
+                cappedUserExamples.forEachIndexed { idx, ex ->
+                    val sanitizedText = ex.text.replace("\"", "'")
+                    if (ex.label == "VETOED") {
+                        appendLine("U${idx + 1}) Sender: ${ex.sender} | Message: \"$sanitizedText\" -> VETOED: {\"none\":true}")
+                    } else {
+                        val dIso = ex.editedTimeMillis?.let { dateFmt.format(Instant.ofEpochMilli(it)) } ?: "unknown"
+                        val tIso = ex.editedTimeMillis?.let { timeFmt.format(Instant.ofEpochMilli(it)) } ?: "09:00"
+                        appendLine("U${idx + 1}) Sender: ${ex.sender} | Message: \"$sanitizedText\" -> ACCEPTED: {\"person\":\"${ex.sender}\",\"action\":\"${ex.action.replace("\"", "'")}\",\"date_iso\":\"$dIso\",\"time_iso\":\"$tIso\",\"confidence\":0.90}")
+                    }
+                }
+                appendLine()
+            }
+        }
 
         return """
 <start_of_turn>user
@@ -55,7 +79,7 @@ Schema when there is NO commitment (greeting, reaction, spam, OTP):
 
 Resolve relative dates against Reference Now. Confidence is 0.0 to 1.0.
 
-Examples (Reference Now: 2026-12-02 (Wednesday) 10:00 Africa/Lagos):
+${userMemoryBlock}Examples (Reference Now: 2026-12-02 (Wednesday) 10:00 Africa/Lagos):
 1) Sender: Tunde | Message: "make we see tomorrow 4pm"
 {"person":"Tunde","action":"Meet Tunde","date_iso":"2026-12-03","time_iso":"16:00","confidence":0.92,"reasoning":"Clear plan to meet tomorrow at 4pm"}
 

@@ -10,3 +10,5 @@ import kotlinx.serialization.Serializable
 @Serializable data object Diagnostics : NavKey
 
 @Serializable data object DebugSignals : NavKey
+
+@Serializable data object Corrections : NavKey

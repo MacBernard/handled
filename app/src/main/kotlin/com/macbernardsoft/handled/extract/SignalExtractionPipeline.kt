@@ -6,6 +6,13 @@ import com.macbernardsoft.handled.data.ExtractionLogEntity
 import com.macbernardsoft.handled.data.HandledDatabase
 import com.macbernardsoft.handled.data.HandledSettings
 import com.macbernardsoft.handled.data.ScheduledEntryEntity
+import com.macbernardsoft.handled.schedule.AnticipatorEngine
+import com.macbernardsoft.handled.schedule.AttentionGatekeeper
+import com.macbernardsoft.handled.schedule.AttentionGatekeeperStore
+import com.macbernardsoft.handled.schedule.GatekeeperRule
+import com.macbernardsoft.handled.schedule.TriageInput
+import com.macbernardsoft.handled.schedule.TriagePriority
+import java.util.Locale
 
 data class ExtractionOutcome(
     val candidate: CommitmentCandidate,
@@ -31,6 +38,7 @@ class SignalExtractionPipeline(
         configProvider = { settingsProvider().toExtractionConfig() },
     ),
     private val onEntryCreated: (ScheduledEntryEntity) -> Unit = {},
+    private val gatekeeperRulesProvider: () -> List<GatekeeperRule> = { emptyList() },
 ) {
     companion object {
         private const val DEFAULT_UNSPECIFIED_DELAY_MS = 2 * 60 * 60 * 1000L // +2 hours fallback
@@ -52,10 +60,15 @@ class SignalExtractionPipeline(
             onEntryCreated: (ScheduledEntryEntity) -> Unit = {},
         ): SignalExtractionPipeline {
             val rules = RuleBasedExtractor()
+            val gateStore = AttentionGatekeeperStore(context.applicationContext)
             val modelExtractor = OnDeviceModelExtractor.createDefault(
                 context = context,
                 isFeatureEnabled = { settingsProvider().useOnDeviceModel },
                 fallback = rules,
+                fewShotProvider = { sourceApp ->
+                    val recent = database.extractionLogDao().getAll()
+                    PrecisionAnalytics.selectFewShotExamples(recent, sourceApp)
+                },
             )
             val router = ExtractionEngineRouter(
                 ruleBasedExtractor = rules,
@@ -67,6 +80,7 @@ class SignalExtractionPipeline(
                 settingsProvider = settingsProvider,
                 engine = router,
                 onEntryCreated = onEntryCreated,
+                gatekeeperRulesProvider = { gateStore.currentRules() },
             )
         }
     }
@@ -84,26 +98,78 @@ class SignalExtractionPipeline(
             isSelf = signal.isSelf,
         )
 
-        val candidate = engine.extract(input, nowMillis = signal.postedAt)
-        val tier = config.classify(candidate.clampedConfidence)
+        val rawCandidate = engine.extract(input, nowMillis = signal.postedAt)
         val now = System.currentTimeMillis()
+
+        // Prompt P1 #1-#2: Apply deterministic trust weight from 30-day extraction_log BEFORE the 0.80/0.40 gates.
+        val recentLogs = runCatching { database.extractionLogDao().getAll() }.getOrDefault(emptyList())
+        val trustModel = PrecisionAnalytics.buildTrustModel(recentLogs, nowMillis = now)
+        val trustAdjusted = PrecisionAnalytics.applyTrustWeight(
+            baseConfidence = rawCandidate.clampedConfidence,
+            signal = input,
+            trustModel = trustModel,
+        )
+        val trustNote = if (kotlin.math.abs(trustAdjusted.appliedWeight) >= 0.005f) {
+            String.format(Locale.US, " · trust %+.2f", trustAdjusted.appliedWeight)
+        } else {
+            ""
+        }
+        val candidate = rawCandidate.copy(
+            confidence = trustAdjusted.adjustedConfidence,
+            reasoning = "${rawCandidate.reasoning}$trustNote",
+        )
+        val tier = config.classify(candidate.clampedConfidence)
+
+        // Prompt P2 #1: General attention triage (NOW / TODAY / BACKGROUND) with user rules before trust model.
+        val triageDecision = AttentionGatekeeper.triage(
+            input = TriageInput(
+                sourceApp = signal.packageName,
+                sender = signal.sender.ifBlank { signal.title },
+                text = signal.text,
+                confidence = candidate.clampedConfidence,
+                dueMillis = candidate.dateTime,
+            ),
+            rules = gatekeeperRulesProvider(),
+            senderTrustWeight = trustAdjusted.appliedWeight,
+            nowMillis = now,
+        )
+
+        // Prompt P3 #2: Catch commitments the OTHER party made to the user ("Owed to you").
+        val owedCandidate = AnticipatorEngine.detectOwedCommitment(
+            sender = signal.sender.ifBlank { signal.title },
+            text = signal.text,
+            postedAtMillis = signal.postedAt,
+            isSelf = signal.isSelf,
+        )
 
         // When silent mode is enabled ("ask before scheduling" == false), provisional items
         // are auto-confirmed silently rather than raising one-tap questions.
-        val resolvedStatus = when (tier) {
-            AutonomyTier.AUTO_CONFIRM -> ScheduledEntryEntity.STATUS_CONFIRMED
-            AutonomyTier.PROVISIONAL_ASK ->
+        val resolvedStatus = when {
+            tier == AutonomyTier.AUTO_CONFIRM -> ScheduledEntryEntity.STATUS_CONFIRMED
+            tier == AutonomyTier.PROVISIONAL_ASK ->
                 if (settings.askBeforeScheduling) {
                     ScheduledEntryEntity.STATUS_PROVISIONAL
                 } else {
                     ScheduledEntryEntity.STATUS_CONFIRMED
                 }
-            AutonomyTier.IGNORE -> null
+            owedCandidate != null -> ScheduledEntryEntity.STATUS_CONFIRMED
+            else -> null
         }
 
+        val isQuietOwedOnly = resolvedStatus != null && tier == AutonomyTier.IGNORE && owedCandidate != null
+        val effectivePriority = if (isQuietOwedOnly) TriagePriority.TODAY else triageDecision.priority
+
         val createdEntry = if (resolvedStatus != null) {
-            val defaultWhen = candidate.dateTime ?: (signal.postedAt + DEFAULT_UNSPECIFIED_DELAY_MS)
-            val resolvedTitle = candidate.action.ifBlank { "Commitment from ${candidate.person}" }
+            val defaultWhen = if (isQuietOwedOnly) {
+                owedCandidate!!.chaseDateMillis
+            } else {
+                candidate.dateTime ?: (signal.postedAt + DEFAULT_UNSPECIFIED_DELAY_MS)
+            }
+            val resolvedTitle = if (isQuietOwedOnly) {
+                "Follow up: ${owedCandidate!!.promiseSummary.take(64)}"
+            } else {
+                candidate.action.ifBlank { "Commitment from ${candidate.person}" }
+            }
             val existing = database.scheduledEntryDao().findActiveDuplicate(
                 person = candidate.person,
                 title = resolvedTitle,
@@ -126,6 +192,9 @@ class SignalExtractionPipeline(
                     senderIdentifier = signal.sender.ifBlank { signal.title },
                     sourceUri = buildSignalSourceUri(signal),
                     senderKey = signal.senderKey,
+                    triagePriority = effectivePriority.key,
+                    isOwedToYou = owedCandidate != null,
+                    owedNudgeDraft = owedCandidate?.politeNudgeDraft,
                 )
                 val insertedId = database.scheduledEntryDao().insert(entry)
                 entry.copy(id = insertedId)

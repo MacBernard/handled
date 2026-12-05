@@ -48,23 +48,43 @@ class DailyBriefingWorker(
         val db = HandledDatabase.getInstance(applicationContext)
         CalendarSyncRepository.syncReadOnly(applicationContext)
         val todayEntries = db.scheduledEntryDao().getConfirmedInRange(startOfDay, endOfDay)
+        val tomorrowEntries = db.scheduledEntryDao().getConfirmedInRange(endOfDay, endOfTomorrow)
         val todayCalEvents = db.calendarEventDao().getInRange(startOfDay, endOfDay)
+        val tomorrowCalEvents = db.calendarEventDao().getInRange(endOfDay, endOfTomorrow)
+        val allTravelItins = db.travelDao().getAllItineraries()
         val emailDeadlines = db.emailDao().getDeadlinesInRange(startOfDay, endOfTomorrow)
         val unansweredOlder24h = db.emailDao().getUnansweredOlderThan(cutoff24h)
         val settings = HandledSettingsStore(applicationContext).current()
 
+        val owedToday = todayEntries.filter { it.isOwedToYou }
+        val activeTodayEntries = todayEntries.filterNot { it.isOwedToYou }
+
         val unifiedToday = UnifiedActivityMerger.merge(
-            scheduledEntries = todayEntries,
+            scheduledEntries = activeTodayEntries,
             calendarEvents = todayCalEvents,
             autoThreshold = settings.autoConfirmThreshold,
+            zoneId = zone,
+            travelItineraries = allTravelItins,
+        )
+        val unifiedTomorrow = UnifiedActivityMerger.merge(
+            scheduledEntries = tomorrowEntries.filterNot { it.isOwedToYou },
+            calendarEvents = tomorrowCalEvents,
+            autoThreshold = settings.autoConfirmThreshold,
+            zoneId = zone,
+            travelItineraries = allTravelItins,
+        )
+        val nightBeforeTravel = AnticipatorEngine.buildNightBeforeTravelBrief(
+            tomorrowActivities = unifiedTomorrow,
+            travelItineraries = allTravelItins,
+            nowMillis = nowMillis,
             zoneId = zone,
         )
 
         val timeFmt = DateTimeFormatter.ofPattern("h:mm a").withZone(zone)
         val deadlineEntryIds = emailDeadlines.mapNotNull { it.scheduledEntryId }.toSet()
 
-        // Prompt E4 #2: 7 AM briefing lists today's & tomorrow's email deadlines FIRST,
-        // then unanswered email threads older than 24h, BEFORE caught commitments.
+        // Prompt E4 #2 + P3: 7 AM briefing lists today's & tomorrow's email deadlines FIRST,
+        // then unanswered threads >24h, then "Owed to you" chases, then today's commitments + proactive travel.
         val summaryLines = buildList {
             emailDeadlines.forEach { mail ->
                 val due = mail.deadlineMillis ?: return@forEach
@@ -80,6 +100,9 @@ class DailyBriefingWorker(
                     val hours = ((nowMillis - mail.receivedAt) / 3_600_000L).coerceAtLeast(24L)
                     add("✉ Awaiting reply (${hours}h) · ${mail.fromName.ifBlank { mail.fromAddress }}: ${mail.subject}")
                 }
+            owedToday.take(3).forEach { owed ->
+                add("Owed to you · ${owed.person}: ${owed.title.removePrefix("Follow up: ")}")
+            }
             unifiedToday
                 .filter { item -> item.scheduledEntry?.id !in deadlineEntryIds }
                 .forEach { item ->
@@ -93,11 +116,14 @@ class DailyBriefingWorker(
                     }
                     add("$t · ${item.title}$tag")
                 }
+            if (nightBeforeTravel != null) {
+                add("✈ ${nightBeforeTravel.summaryLine}")
+            }
         }.ifEmpty {
             listOf("No commitments, email deadlines, or calendar events scheduled for today yet.")
         }
 
-        val totalItems = emailDeadlines.size + unansweredOlder24h.size + unifiedToday.count { it.scheduledEntry?.id !in deadlineEntryIds }
+        val totalItems = emailDeadlines.size + unansweredOlder24h.size + owedToday.size + unifiedToday.count { it.scheduledEntry?.id !in deadlineEntryIds }
         val title = if (totalItems == 0) {
             "Morning briefing · Clear day ahead"
         } else {

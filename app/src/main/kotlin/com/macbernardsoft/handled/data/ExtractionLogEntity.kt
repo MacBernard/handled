@@ -53,5 +53,8 @@ data class ExtractionLogEntity(
         const val OUTCOME_DRAFT_DISCARDED = "DRAFT_DISCARDED"
         const val OUTCOME_DRAFT_ABANDONED = "DRAFT_ABANDONED"
         const val OUTCOME_PRE_ALARM = "PRE_ALARM"
+        const val OUTCOME_TEACH_ALWAYS = "TEACH_ALWAYS"
+        const val OUTCOME_TEACH_NEVER = "TEACH_NEVER"
+        const val OUTCOME_SUPPRESSED = "SUPPRESSED"
     }
 }

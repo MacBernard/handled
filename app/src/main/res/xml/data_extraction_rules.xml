@@ -3,13 +3,15 @@
     <cloud-backup>
         <include domain="database" path="." />
         <include domain="sharedpref" path="." />
-        <!-- Encryption key store must stay strictly local and is excluded from cloud backup. -->
+        <!-- Encryption key store & email credentials must stay strictly local and are excluded from cloud backup. -->
         <exclude domain="sharedpref" path="handled_db_key_store.xml" />
+        <exclude domain="sharedpref" path="handled_email_credentials_store.xml" />
     </cloud-backup>
     <device-transfer>
         <include domain="database" path="." />
         <include domain="sharedpref" path="." />
-        <!-- Keep local Keystore-wrapped passphrase strictly local to the device. -->
+        <!-- Keep local Keystore-wrapped passphrase and email tokens strictly local to the device. -->
         <exclude domain="sharedpref" path="handled_db_key_store.xml" />
+        <exclude domain="sharedpref" path="handled_email_credentials_store.xml" />
     </device-transfer>
 </data-extraction-rules>

@@ -37,11 +37,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.macbernardsoft.handled.data.ContactEntity
+import com.macbernardsoft.handled.data.EmailAccountEntity
 import com.macbernardsoft.handled.data.HandledDatabase
 import com.macbernardsoft.handled.data.HandledSettingsStore
 import com.macbernardsoft.handled.data.OnboardingPreferences
+import com.macbernardsoft.handled.email.EmailSyncScheduler
 import com.macbernardsoft.handled.extract.GemmaModelManager
 import com.macbernardsoft.handled.schedule.CalendarSyncRepository
+import com.macbernardsoft.handled.schedule.HandledNotifier
 import com.macbernardsoft.handled.schedule.SurfaceRefreshReceiver
 import com.macbernardsoft.handled.signals.HandledPermission
 import com.macbernardsoft.handled.signals.HandledPermissionInspector
@@ -85,6 +88,12 @@ fun DiagnosticsScreen(
     }?.collectAsStateWithLifecycle(initialValue = emptyList()) ?: remember { mutableStateOf(emptyList()) }
     val activeEntries by remember(db) {
         db?.scheduledEntryDao()?.observeActive()
+    }?.collectAsStateWithLifecycle(initialValue = emptyList()) ?: remember { mutableStateOf(emptyList()) }
+    val emailAccounts by remember(db) {
+        db?.emailDao()?.observeAccounts()
+    }?.collectAsStateWithLifecycle(initialValue = emptyList()) ?: remember { mutableStateOf(emptyList()) }
+    val emailStats by remember(db) {
+        db?.emailDao()?.observeAccountStats()
     }?.collectAsStateWithLifecycle(initialValue = emptyList()) ?: remember { mutableStateOf(emptyList()) }
     var hasContactsPermission by remember {
         mutableStateOf(
@@ -391,6 +400,67 @@ fun DiagnosticsScreen(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
+                }
+            }
+
+            // Prompt E1 + E2: Per-account email sync & classification diagnostics
+            HandledCard {
+                val statsByAccountId = remember(emailStats) { emailStats.associateBy { it.accountId } }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Email tracking (E1–E4)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    HandledChip(
+                        text = "${emailAccounts.size} account(s)",
+                        dotColor = if (emailAccounts.isNotEmpty()) ConfidenceHighDot else ConfidenceLowDot,
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                if (emailAccounts.isEmpty()) {
+                    Text(
+                        text = "No email accounts connected yet. Add up to 5 accounts in Settings → Email accounts to track unanswered mail and deadlines on-device.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    emailAccounts.forEach { acc ->
+                        val st = statsByAccountId[acc.id]
+                        val lastSyncLabel = acc.lastSyncAt?.let { HandledNotifier.formatHumanTime(it) } ?: "never"
+                        Text(
+                            text = "• ${acc.address} (${EmailAccountEntity.providerLabel(acc.provider)})",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "  Last sync: $lastSyncLabel · Fetched ${st?.totalFetched ?: 0} · Unanswered ${st?.unansweredCount ?: 0} · Action ${st?.actionNeededCount ?: 0} · Deadlines ${st?.deadlineCount ?: 0}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (!acc.lastSyncError.isNullOrBlank()) {
+                            Text(
+                                text = "  Last error: ${acc.lastSyncError}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = FlagshipError,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
+                    HandledSecondaryButton(
+                        text = "Sync connected email accounts now",
+                        onClick = {
+                            emailAccounts.forEach { acc ->
+                                EmailSyncScheduler.triggerImmediateSync(context, acc.id)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
 

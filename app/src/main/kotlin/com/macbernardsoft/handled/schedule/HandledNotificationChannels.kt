@@ -21,6 +21,7 @@ object HandledNotificationChannels {
     private const val LEGACY_CHANNEL_LOCKSCREEN_TODAY_V2 = "handled_lockscreen_today_v2"
     const val CHANNEL_LOCKSCREEN_TODAY = "handled_lockscreen_today_v3"
     const val CHANNEL_WEEKLY_DIGEST = "handled_weekly_digest_v1"
+    const val CHANNEL_MAIL_DIGEST = "handled_mail_needing_you_v1"
     const val CHANNEL_LISTENER_KEEPALIVE = "handled_listener_keepalive_v1"
 
     fun ensureCreated(context: Context) {
@@ -107,6 +108,13 @@ object HandledNotificationChannels {
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
                 description = "Weekly Sunday evening review of unanswered commitments, unsent drafts, and bill flags."
+            },
+            NotificationChannel(
+                CHANNEL_MAIL_DIGEST,
+                "Mail needing you",
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                description = "Batched daily digest of unanswered and action-needed email threads awaiting your reply."
             },
             NotificationChannel(
                 CHANNEL_LISTENER_KEEPALIVE,

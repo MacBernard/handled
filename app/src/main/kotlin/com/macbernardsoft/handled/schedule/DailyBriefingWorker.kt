@@ -41,11 +41,16 @@ class DailyBriefingWorker(
         val today = LocalDate.now(zone)
         val startOfDay = today.atStartOfDay(zone).toInstant().toEpochMilli()
         val endOfDay = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val endOfTomorrow = today.plusDays(2).atStartOfDay(zone).toInstant().toEpochMilli()
+        val nowMillis = System.currentTimeMillis()
+        val cutoff24h = nowMillis - (24L * 60L * 60L * 1000L)
 
         val db = HandledDatabase.getInstance(applicationContext)
         CalendarSyncRepository.syncReadOnly(applicationContext)
         val todayEntries = db.scheduledEntryDao().getConfirmedInRange(startOfDay, endOfDay)
         val todayCalEvents = db.calendarEventDao().getInRange(startOfDay, endOfDay)
+        val emailDeadlines = db.emailDao().getDeadlinesInRange(startOfDay, endOfTomorrow)
+        val unansweredOlder24h = db.emailDao().getUnansweredOlderThan(cutoff24h)
         val settings = HandledSettingsStore(applicationContext).current()
 
         val unifiedToday = UnifiedActivityMerger.merge(
@@ -56,26 +61,47 @@ class DailyBriefingWorker(
         )
 
         val timeFmt = DateTimeFormatter.ofPattern("h:mm a").withZone(zone)
-        val title = if (unifiedToday.isEmpty()) {
-            "Morning briefing · Clear day ahead"
-        } else {
-            "Morning briefing · ${unifiedToday.size} scheduled today"
+        val deadlineEntryIds = emailDeadlines.mapNotNull { it.scheduledEntryId }.toSet()
+
+        // Prompt E4 #2: 7 AM briefing lists today's & tomorrow's email deadlines FIRST,
+        // then unanswered email threads older than 24h, BEFORE caught commitments.
+        val summaryLines = buildList {
+            emailDeadlines.forEach { mail ->
+                val due = mail.deadlineMillis ?: return@forEach
+                val dueDay = Instant.ofEpochMilli(due).atZone(zone).toLocalDate()
+                val dayTag = if (dueDay == today) "Today" else "Tomorrow"
+                val t = timeFmt.format(Instant.ofEpochMilli(due))
+                add("✉ Deadline ($dayTag $t) · ${mail.subject}")
+            }
+            unansweredOlder24h
+                .filter { m -> emailDeadlines.none { it.id == m.id } }
+                .take(4)
+                .forEach { mail ->
+                    val hours = ((nowMillis - mail.receivedAt) / 3_600_000L).coerceAtLeast(24L)
+                    add("✉ Awaiting reply (${hours}h) · ${mail.fromName.ifBlank { mail.fromAddress }}: ${mail.subject}")
+                }
+            unifiedToday
+                .filter { item -> item.scheduledEntry?.id !in deadlineEntryIds }
+                .forEach { item ->
+                    val t = timeFmt.format(Instant.ofEpochMilli(item.startMillis))
+                    val tag = when {
+                        item.isFromCalendar && item.scheduledEntry != null -> " [calendar + caught]"
+                        item.isFromCalendar -> " [From your calendar]"
+                        item.isManual -> " [Manual]"
+                        item.confidence >= settings.autoConfirmThreshold -> " [auto]"
+                        else -> ""
+                    }
+                    add("$t · ${item.title}$tag")
+                }
+        }.ifEmpty {
+            listOf("No commitments, email deadlines, or calendar events scheduled for today yet.")
         }
 
-        val summaryLines = if (unifiedToday.isEmpty()) {
-            listOf("No commitments or calendar events scheduled for today yet.")
+        val totalItems = emailDeadlines.size + unansweredOlder24h.size + unifiedToday.count { it.scheduledEntry?.id !in deadlineEntryIds }
+        val title = if (totalItems == 0) {
+            "Morning briefing · Clear day ahead"
         } else {
-            unifiedToday.map { item ->
-                val t = timeFmt.format(Instant.ofEpochMilli(item.startMillis))
-                val tag = when {
-                    item.isFromCalendar && item.scheduledEntry != null -> " [calendar + caught]"
-                    item.isFromCalendar -> " [From your calendar]"
-                    item.isManual -> " [Manual]"
-                    item.confidence >= settings.autoConfirmThreshold -> " [auto]"
-                    else -> ""
-                }
-                "$t · ${item.title}$tag"
-            }
+            "Morning briefing · $totalItems item(s) needing attention"
         }
 
         val inboxStyle = NotificationCompat.InboxStyle().setBigContentTitle(title)

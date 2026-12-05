@@ -33,6 +33,8 @@ data class ScheduledEntryEntity(
     @ColumnInfo(name = "sender_identifier") val senderIdentifier: String? = null,
     @ColumnInfo(name = "source_uri") val sourceUri: String? = null,
     @ColumnInfo(name = "sender_key") val senderKey: String? = null,
+    @ColumnInfo(name = "email_account_id") val emailAccountId: Long? = null,
+    @ColumnInfo(name = "email_thread_id") val emailThreadId: String? = null,
 ) {
     companion object {
         const val STATUS_CONFIRMED = "CONFIRMED"

@@ -42,6 +42,7 @@ enum class SourceKind {
     TELEGRAM,
     MESSENGER,
     SIGNAL,
+    EMAIL,
     CALENDAR,
     MANUAL,
     OTHER,
@@ -170,6 +171,12 @@ object SourceDeepLinkResolver {
         sourcePackage == "org.telegram.messenger" || sourcePackage == "com.telegram.android" -> SourceKind.TELEGRAM
         sourcePackage == "com.facebook.orca" -> SourceKind.MESSENGER
         sourcePackage == "org.thoughtcrime.securesms" -> SourceKind.SIGNAL
+        sourcePackage == "email.gmail" ||
+            sourcePackage == "email.outlook" ||
+            sourcePackage == "email.imap" ||
+            sourcePackage.equals("email", ignoreCase = true) ||
+            sourcePackage == "com.google.android.gm" ||
+            sourcePackage == "com.microsoft.office.outlook" -> SourceKind.EMAIL
         isManual || sourcePackage.equals("manual", ignoreCase = true) -> SourceKind.MANUAL
         else -> SourceKind.OTHER
     }
@@ -192,6 +199,11 @@ object SourceDeepLinkResolver {
             SourceKind.TELEGRAM -> "✈" to "Telegram"
             SourceKind.MESSENGER -> "⚡" to "Messenger"
             SourceKind.SIGNAL -> "🔒" to "Signal"
+            SourceKind.EMAIL -> "✉" to when (pkg) {
+                "email.gmail", "com.google.android.gm" -> "Gmail"
+                "email.outlook", "com.microsoft.office.outlook" -> "Outlook"
+                else -> "Email"
+            }
             SourceKind.CALENDAR -> "📅" to "Calendar"
             SourceKind.MANUAL -> "✎" to "Manual"
             SourceKind.OTHER -> "↗" to (pkg.substringAfterLast('.').ifBlank { "Source" })
@@ -321,6 +333,7 @@ object SourceDeepLinkLauncher {
             SourceKind.SMS -> openSmsThread(appCtx, spec.senderIdentifier, spec.senderKey, contacts, approvedDraftText)
             SourceKind.WHATSAPP -> openWhatsAppChat(appCtx, spec.sourcePackage, spec.senderIdentifier, spec.senderKey, contacts, approvedDraftText)
             SourceKind.TELEGRAM -> openTelegramChat(appCtx, spec.sourcePackage, spec.senderIdentifier, approvedDraftText)
+            SourceKind.EMAIL -> openEmailThread(appCtx, spec.sourcePackage, spec.senderIdentifier, spec.sourceUri, approvedDraftText)
             SourceKind.MESSENGER, SourceKind.SIGNAL, SourceKind.OTHER ->
                 openGenericMessagingApp(appCtx, spec.sourcePackage, approvedDraftText)
             SourceKind.MANUAL -> false
@@ -438,6 +451,78 @@ object SourceDeepLinkLauncher {
         }
         val launch = context.packageManager.getLaunchIntentForPackage(targetPkg)
         return launch != null && startSafe(context, launch)
+    }
+
+    fun openEmailMessage(
+        context: Context,
+        provider: String?,
+        fromAddress: String,
+        subject: String,
+        providerMessageUri: String?,
+    ): Boolean {
+        val pkg = when (provider?.uppercase(Locale.US)) {
+            "GMAIL" -> "email.gmail"
+            "OUTLOOK" -> "email.outlook"
+            else -> "email.imap"
+        }
+        return openEmailThread(
+            context = context.applicationContext,
+            sourcePackage = pkg,
+            senderIdentifier = fromAddress,
+            sourceUri = providerMessageUri,
+            approvedDraftText = null,
+            subjectHint = subject,
+        )
+    }
+
+    private fun openEmailThread(
+        context: Context,
+        sourcePackage: String?,
+        senderIdentifier: String?,
+        sourceUri: String?,
+        approvedDraftText: String?,
+        subjectHint: String? = null,
+    ): Boolean {
+        val cleanEmail = senderIdentifier?.trim().orEmpty()
+        val draft = approvedDraftText?.trim().orEmpty()
+        if (draft.isNotEmpty()) {
+            val mailto = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${Uri.encode(cleanEmail)}")).apply {
+                if (!subjectHint.isNullOrBlank()) putExtra(Intent.EXTRA_SUBJECT, "Re: $subjectHint")
+                putExtra(Intent.EXTRA_TEXT, draft)
+            }
+            if (startSafe(context, mailto)) return true
+        }
+
+        // Prompt E4: Provider-specific email deep links (Gmail, Outlook, IMAP mailto chooser)
+        when (sourcePackage) {
+            "email.gmail", "com.google.android.gm" -> {
+                if (!sourceUri.isNullOrBlank()) {
+                    val gmUriIntent = Intent(Intent.ACTION_VIEW, Uri.parse(sourceUri)).apply {
+                        `package` = "com.google.android.gm"
+                    }
+                    if (startSafe(context, gmUriIntent)) return true
+                }
+                if (startSafe(context, Intent(Intent.ACTION_VIEW, Uri.parse("googlemail://")))) return true
+                val gmLaunch = context.packageManager.getLaunchIntentForPackage("com.google.android.gm")
+                if (gmLaunch != null && startSafe(context, gmLaunch)) return true
+            }
+            "email.outlook", "com.microsoft.office.outlook" -> {
+                if (!sourceUri.isNullOrBlank()) {
+                    val outlookUri = Intent(Intent.ACTION_VIEW, Uri.parse(sourceUri)).apply {
+                        `package` = "com.microsoft.office.outlook"
+                    }
+                    if (startSafe(context, outlookUri)) return true
+                }
+                if (startSafe(context, Intent(Intent.ACTION_VIEW, Uri.parse("ms-outlook://")))) return true
+                val outlookLaunch = context.packageManager.getLaunchIntentForPackage("com.microsoft.office.outlook")
+                if (outlookLaunch != null && startSafe(context, outlookLaunch)) return true
+            }
+        }
+
+        val mailtoIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${Uri.encode(cleanEmail)}")).apply {
+            if (!subjectHint.isNullOrBlank()) putExtra(Intent.EXTRA_SUBJECT, "Re: $subjectHint")
+        }
+        return startSafe(context, Intent.createChooser(mailtoIntent, "Open email"))
     }
 
     private fun openGenericMessagingApp(

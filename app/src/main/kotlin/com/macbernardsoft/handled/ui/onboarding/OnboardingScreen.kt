@@ -420,6 +420,12 @@ private fun WelcomeStepContent() {
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
+            text = "Handled can watch your email accounts on-device for deadlines and messages awaiting your reply.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
             text = "Any permission can be skipped; skipped items run in degraded mode and stay visible in Diagnostics.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

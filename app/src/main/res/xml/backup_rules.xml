@@ -3,6 +3,7 @@
     <!-- Preserve Room database files and user preferences across device transfers/backups. -->
     <include domain="database" path="." />
     <include domain="sharedpref" path="." />
-    <!-- Security rule (Prompt H3): SQLCipher encryption key store stays strictly local, never in cloud backup. -->
+    <!-- Security rule (Prompt H3 + E1): SQLCipher key store & email credentials stay strictly local, never in cloud backup. -->
     <exclude domain="sharedpref" path="handled_db_key_store.xml" />
+    <exclude domain="sharedpref" path="handled_email_credentials_store.xml" />
 </full-backup-content>

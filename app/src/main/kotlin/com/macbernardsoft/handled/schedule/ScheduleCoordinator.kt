@@ -199,6 +199,10 @@ class ScheduleCoordinator(
         val confirmed = entry.copy(status = ScheduledEntryEntity.STATUS_CONFIRMED)
         scheduler.scheduleForConfirmedEntry(confirmed)
         preAlarmScheduler.scheduleForEntry(confirmed)
+        if (confirmed.emailAccountId != null) {
+            com.macbernardsoft.handled.email.EmailDeadlineAlarmScheduler(appContext)
+                .scheduleForDeadlineEntry(confirmed)
+        }
         refreshAllSurfaces()
     }
 
@@ -256,6 +260,8 @@ class ScheduleCoordinator(
         val now = System.currentTimeMillis()
         scheduler.cancelAllForEntry(entryId)
         preAlarmScheduler.cancelForEntry(entryId)
+        com.macbernardsoft.handled.email.EmailDeadlineAlarmScheduler(appContext).cancelForEntry(entryId)
+        database.emailDao().markHandledByScheduledEntryId(entryId)
         notifier.cancelProvisionalNotification(entryId)
         notifier.cancelReminderNotification(entryId)
         notifier.cancelConflictNotification(entryId)

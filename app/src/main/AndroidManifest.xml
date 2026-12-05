@@ -2,8 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Handled v1 is strictly offline-only: strip any transitive INTERNET permission and never add AccessibilityService. -->
-    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <!-- Prompt E1-E2: Direct on-device mail sync (Gmail API / Microsoft Graph / IMAP) ONLY.
+         Zero Handled backend servers, zero analytics, zero telemetry; credentials and mail content stay on-device.
+         Never add AccessibilityService or SYSTEM_ALERT_WINDOW. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
@@ -99,6 +101,10 @@
 
         <receiver
             android:name=".schedule.PreActivityAlarmActionReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".email.EmailDeadlineAlarmReceiver"
             android:exported="false" />
 
         <provider

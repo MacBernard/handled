@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.macbernardsoft.handled.email.EmailSyncScheduler
 import com.macbernardsoft.handled.records.WeeklyDigestScheduler
 import com.macbernardsoft.handled.signals.ListenerKeepAliveScheduler
 import com.macbernardsoft.handled.travel.TravelCoordinator
@@ -37,6 +38,7 @@ class BootRescheduleReceiver : BroadcastReceiver() {
                 CalendarSyncRepository.syncReadOnly(appContext)
                 ScheduleCoordinator(appContext).rescheduleAllFutureConfirmed()
                 TravelCoordinator(appContext).rescheduleAllFutureHolds()
+                EmailSyncScheduler.scheduleAllEnabled(appContext)
                 LockScreenTodayNotifier.refresh(appContext)
                 NextEntryWidgetProvider.requestRefresh(appContext)
             } finally {

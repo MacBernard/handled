@@ -36,6 +36,8 @@ android {
     // Prompt R2: Direct ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS dialog is sideload-only;
     // Play builds deep-link to system battery optimization settings instead.
     buildConfigField("boolean", "ALLOW_DIRECT_BATTERY_EXEMPTION_PROMPT", "true")
+    // Prompt E1: AppAuth OAuth redirect scheme for on-device Gmail sign-in
+    manifestPlaceholders["appAuthRedirectScheme"] = "com.macbernardsoft.handled"
   }
 
   buildTypes {
@@ -60,6 +62,8 @@ android {
   packaging {
     resources {
       excludes += "/META-INF/{AL2.0,LGPL2.1}"
+      excludes += "/META-INF/NOTICE.md"
+      excludes += "/META-INF/LICENSE.md"
     }
   }
 }
@@ -129,4 +133,13 @@ dependencies {
   // Prompt R1: On-device MediaPipe LLM Inference (Gemma 2 2B IT int4) + JSON parsing
   implementation(libs.mediapipe.tasks.genai)
   implementation(libs.kotlinx.serialization.json)
+
+  // Prompt E1-E2: On-device email tracking (Gmail OAuth AppAuth, Outlook MSAL, IMAP Jakarta Mail, Keystore EncryptedSharedPreferences)
+  implementation(libs.appauth)
+  implementation(libs.msal) {
+    exclude(group = "com.microsoft.device.display", module = "display-mask")
+  }
+  implementation(libs.jakarta.mail)
+  implementation(libs.jakarta.activation)
+  implementation(libs.androidx.security.crypto)
 }

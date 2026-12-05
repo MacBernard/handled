@@ -37,6 +37,8 @@ import com.macbernardsoft.handled.comm.SourceDeepLinkResolver
 import com.macbernardsoft.handled.comm.SourceDeepLinkSpec
 import com.macbernardsoft.handled.comm.SourceKind
 import com.macbernardsoft.handled.data.CalendarEventEntity
+import com.macbernardsoft.handled.data.EmailAccountEntity
+import com.macbernardsoft.handled.data.EmailMessageEntity
 import com.macbernardsoft.handled.data.ExtractionLogEntity
 import com.macbernardsoft.handled.data.ScheduledEntryEntity
 import com.macbernardsoft.handled.data.TravelItineraryEntity
@@ -60,6 +62,8 @@ fun HomeTab(
     confirmedEntries: List<ScheduledEntryEntity>,
     calendarEvents: List<CalendarEventEntity>,
     travelItineraries: List<TravelItineraryEntity> = emptyList(),
+    awaitingReplyEmails: List<EmailMessageEntity> = emptyList(),
+    emailAccountsById: Map<Long, EmailAccountEntity> = emptyMap(),
     autoThreshold: Float,
     provisionalCount: Int,
     weeklyCaughtCount: Int,
@@ -76,6 +80,7 @@ fun HomeTab(
     onCantMakeIt: (ScheduledEntryEntity) -> Unit,
     onDismiss: (ScheduledEntryEntity) -> Unit,
     onDraftMessage: (OutboundDraftSeed) -> Unit = {},
+    onMarkEmailHandled: (EmailMessageEntity) -> Unit = {},
     onOpenTravelAction: (item: UnifiedActivity, rawSignalText: String?, initialTab: TravelSheetTab) -> Unit = { _, _, _ -> },
     onBookTravel: (item: UnifiedActivity, rawSignalText: String?) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
@@ -95,6 +100,9 @@ fun HomeTab(
                     "org.thoughtcrime.securesms" -> "Signal"
                     "sms.inbox.observer" -> "SMS"
                     "sms.sent.observer" -> "Outgoing SMS"
+                    "email.gmail" -> "Gmail"
+                    "email.outlook" -> "Outlook"
+                    "email.imap" -> "Email"
                     else -> pkg?.substringAfterLast('.')?.takeIf { it.isNotBlank() } ?: "Caught"
                 }
                 if (entry.person.equals("Self", ignoreCase = true) && !entry.isManualCapture) {
@@ -332,6 +340,7 @@ fun HomeTab(
                                 resolvedPkg == "sms.inbox.observer" ||
                                     resolvedPkg == "sms.sent.observer" ||
                                     resolvedPkg == "com.google.android.apps.messaging" -> DraftChannel.SMS
+                                resolvedPkg?.startsWith("email.") == true -> DraftChannel.EMAIL
                                 linkedLog != null || resolvedPkg != null -> DraftChannel.REPLY
                                 else -> DraftChannel.EMAIL
                             }
@@ -365,6 +374,124 @@ fun HomeTab(
                 }
             }
         }
+
+        // Prompt E4 #1: "Awaiting your reply" section under the day groups
+        if (awaitingReplyEmails.isNotEmpty()) {
+            item(key = "header_awaiting_reply") {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Awaiting your reply",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            items(awaitingReplyEmails, key = { "email_await_${it.id}" }) { mail ->
+                val account = emailAccountsById[mail.accountId]
+                val providerLabel = EmailAccountEntity.providerLabel(account?.provider ?: "IMAP")
+                val ageText = remember(mail.receivedAt) { formatRelativeEmailAge(mail.receivedAt) }
+                val deadlineText = remember(mail.deadlineMillis) {
+                    mail.deadlineMillis?.let { HandledNotifier.formatHumanTime(it) }
+                }
+                val openEmailAction: () -> Unit = {
+                    SourceDeepLinkLauncher.openEmailMessage(
+                        context = context,
+                        provider = account?.provider,
+                        fromAddress = mail.fromAddress,
+                        subject = mail.subject,
+                        providerMessageUri = mail.providerMessageUri,
+                    )
+                }
+
+                HandledCard(
+                    modifier = Modifier.clickable(onClick = openEmailAction),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        HandledChip(
+                            text = "✉ ${mail.fromName.ifBlank { mail.fromAddress }} · $providerLabel",
+                            dotColor = if (mail.isActionNeeded || mail.hasDeadline) ConfidenceHighDot else ConfidenceLowDot,
+                            onClick = openEmailAction,
+                        )
+                        HandledChip(text = ageText)
+                        if (deadlineText != null) {
+                            HandledChip(
+                                text = "Due $deadlineText",
+                                dotColor = FlagshipError,
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Text(
+                        text = mail.subject,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+
+                    if (mail.isActionNeeded) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Action needed · tap card to open thread",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        HandledPrimaryButton(
+                            text = "Mark handled",
+                            onClick = { onMarkEmailHandled(mail) },
+                        )
+                        HandledSecondaryButton(
+                            text = "Reply / Draft",
+                            onClick = {
+                                onDraftMessage(
+                                    OutboundDraftSeed(
+                                        activityId = mail.scheduledEntryId,
+                                        activityTitle = mail.subject,
+                                        person = mail.fromAddress,
+                                        startMillis = mail.deadlineMillis ?: mail.receivedAt,
+                                        originalSignalText = mail.snippet.take(400),
+                                        sourcePackage = EmailAccountEntity.packageTagForProvider(account?.provider ?: "IMAP"),
+                                        defaultChannel = DraftChannel.EMAIL,
+                                    ),
+                                )
+                            },
+                        )
+                        HandledSecondaryButton(
+                            text = "Open ↗",
+                            onClick = openEmailAction,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatRelativeEmailAge(receivedAtMillis: Long, nowMillis: Long = System.currentTimeMillis()): String {
+    val diffMs = (nowMillis - receivedAtMillis).coerceAtLeast(0L)
+    val mins = diffMs / 60_000L
+    val hours = mins / 60L
+    val days = hours / 24L
+    return when {
+        days >= 1L -> "${days}d ago"
+        hours >= 1L -> "${hours}h ago"
+        mins >= 1L -> "${mins}m ago"
+        else -> "Just now"
     }
 }
 

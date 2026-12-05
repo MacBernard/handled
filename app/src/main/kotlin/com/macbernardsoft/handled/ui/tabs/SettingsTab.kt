@@ -49,10 +49,16 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.macbernardsoft.handled.BuildConfig
 import com.macbernardsoft.handled.data.AllowedPackageEntity
+import com.macbernardsoft.handled.data.EmailAccountEntity
+import com.macbernardsoft.handled.data.EmailDeadlineLeadMode
 import com.macbernardsoft.handled.data.HandledSettings
 import com.macbernardsoft.handled.data.PreActivityAlertMode
+import com.macbernardsoft.handled.email.ImapCredentialPayload
+import com.macbernardsoft.handled.email.OAuthTokenPayload
 import com.macbernardsoft.handled.extract.GemmaModelManager
+import com.macbernardsoft.handled.schedule.HandledNotifier
 import com.macbernardsoft.handled.schedule.PreActivityAlarmScheduler
+import com.macbernardsoft.handled.ui.components.AddEmailAccountSheet
 import com.macbernardsoft.handled.ui.components.HandledCard
 import com.macbernardsoft.handled.ui.components.HandledChip
 import com.macbernardsoft.handled.ui.components.HandledPrimaryButton
@@ -74,6 +80,14 @@ fun SettingsTab(
     onAskBeforeSchedulingChange: (Boolean) -> Unit,
     onLockScreenTodayChange: (Boolean) -> Unit,
     onPreActivityAlertModeChange: (PreActivityAlertMode) -> Unit = {},
+    emailAccounts: List<EmailAccountEntity> = emptyList(),
+    onAddEmailAccountOAuth: (address: String, displayName: String, provider: String, token: OAuthTokenPayload) -> Unit = { _, _, _, _ -> },
+    onAddEmailAccountImap: (address: String, displayName: String, creds: ImapCredentialPayload) -> Unit = { _, _, _ -> },
+    onSyncEmailAccountNow: (Long) -> Unit = {},
+    onUpdateEmailAccountToggles: (accountId: Long, deadlineAlarms: Boolean, digest: Boolean) -> Unit = { _, _, _ -> },
+    onRemoveEmailAccount: (EmailAccountEntity) -> Unit = {},
+    onEmailDeadlineLeadModeChange: (EmailDeadlineLeadMode) -> Unit = {},
+    onEmailDigestHourChange: (Int) -> Unit = {},
     onSmsIngestionChange: (Boolean) -> Unit,
     onUseOnDeviceModelChange: (Boolean) -> Unit,
     onTogglePackage: (String, Boolean) -> Unit,
@@ -90,6 +104,8 @@ fun SettingsTab(
     var newLabelInput by remember { mutableStateOf("") }
     var showSmsRationaleDialog by remember { mutableStateOf(false) }
     var showResetConfirmDialog by remember { mutableStateOf(false) }
+    var showAddEmailSheet by remember { mutableStateOf(false) }
+    var accountPendingRemoval by remember { mutableStateOf<EmailAccountEntity?>(null) }
 
     val ramCheck = remember(context) { GemmaModelManager.checkDeviceRam(context) }
     var installedModel by remember(context) { mutableStateOf(GemmaModelManager.getInstalledModel(context)) }
@@ -202,6 +218,154 @@ fun SettingsTab(
                     valueRange = 0.50f..0.95f,
                     steps = 8,
                 )
+            }
+        }
+
+        item(key = "email_accounts_card") {
+            HandledCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Email accounts",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    HandledChip(
+                        text = "${emailAccounts.size} / ${EmailAccountEntity.MAX_ACCOUNTS}",
+                        dotColor = if (emailAccounts.isNotEmpty()) ConfidenceHighDot else null,
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Handled reads your mail on-device to catch what needs you. Credentials never leave this phone. Handled can watch your email accounts on-device for deadlines and messages awaiting your reply.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                if (emailAccounts.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    emailAccounts.forEachIndexed { idx, acc ->
+                        val syncLabel = acc.lastSyncAt?.let { HandledNotifier.formatHumanTime(it) } ?: "Not synced yet"
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = acc.address,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = "${EmailAccountEntity.providerLabel(acc.provider)} · Last sync: $syncLabel",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    if (!acc.lastSyncError.isNullOrBlank()) {
+                                        Text(
+                                            text = acc.lastSyncError,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = FlagshipError,
+                                        )
+                                    }
+                                }
+                                TextButton(onClick = { onSyncEmailAccountNow(acc.id) }) {
+                                    Text("Sync", maxLines = 1, softWrap = false)
+                                }
+                                TextButton(onClick = { accountPendingRemoval = acc }) {
+                                    Text("Remove", color = FlagshipError, maxLines = 1, softWrap = false)
+                                }
+                            }
+                            SettingsToggleRow(
+                                title = "Deadline alarms",
+                                subtitle = "Ring alarm-grade alerts before email deadlines from this account.",
+                                checked = acc.deadlineAlarmsEnabled,
+                                onCheckedChange = { enabled ->
+                                    onUpdateEmailAccountToggles(acc.id, enabled, acc.digestEnabled)
+                                },
+                            )
+                            SettingsToggleRow(
+                                title = "Daily mail digest",
+                                subtitle = "Include awaiting-reply threads from this account in the daily digest.",
+                                checked = acc.digestEnabled,
+                                onCheckedChange = { enabled ->
+                                    onUpdateEmailAccountToggles(acc.id, acc.deadlineAlarmsEnabled, enabled)
+                                },
+                            )
+                        }
+                        if (idx < emailAccounts.lastIndex) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                HandledPrimaryButton(
+                    text = if (emailAccounts.size >= EmailAccountEntity.MAX_ACCOUNTS) {
+                        "Maximum 5 accounts connected"
+                    } else {
+                        "+ Add account (Gmail, Outlook, IMAP)"
+                    },
+                    enabled = emailAccounts.size < EmailAccountEntity.MAX_ACCOUNTS,
+                    onClick = { showAddEmailSheet = true },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text(
+                    text = "Deadline lead time",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    EmailDeadlineLeadMode.entries.forEach { mode ->
+                        HandledChip(
+                            text = mode.label,
+                            dotColor = if (settings.emailDeadlineLeadMode == mode) ConfidenceHighDot else null,
+                            onClick = { onEmailDeadlineLeadModeChange(mode) },
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "Daily mail digest time",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(9 to "9:00 AM", 17 to "5:00 PM", 18 to "6:00 PM", 19 to "7:00 PM", 20 to "8:00 PM").forEach { (hour, label) ->
+                        HandledChip(
+                            text = label,
+                            dotColor = if (settings.emailDigestHour == hour) ConfidenceHighDot else null,
+                            onClick = { onEmailDigestHourChange(hour) },
+                        )
+                    }
+                }
             }
         }
 
@@ -503,6 +667,51 @@ fun SettingsTab(
                 }
             }
         }
+    }
+
+    if (showAddEmailSheet) {
+        AddEmailAccountSheet(
+            onDismiss = { showAddEmailSheet = false },
+            onSaveOAuthAccount = { address, displayName, provider, token ->
+                showAddEmailSheet = false
+                onAddEmailAccountOAuth(address, displayName, provider, token)
+            },
+            onSaveImapAccount = { address, displayName, creds ->
+                showAddEmailSheet = false
+                onAddEmailAccountImap(address, displayName, creds)
+            },
+        )
+    }
+
+    val removingAccount = accountPendingRemoval
+    if (removingAccount != null) {
+        AlertDialog(
+            onDismissRequest = { accountPendingRemoval = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            title = { Text("Remove email account?") },
+            text = {
+                Text(
+                    text = "Removing ${removingAccount.address} immediately deletes its encrypted credentials from this phone, stops its sync worker, and clears its fetched mail records.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        accountPendingRemoval = null
+                        onRemoveEmailAccount(removingAccount)
+                    },
+                ) {
+                    Text("Remove account", color = FlagshipError)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { accountPendingRemoval = null }) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 
     if (showSmsRationaleDialog) {

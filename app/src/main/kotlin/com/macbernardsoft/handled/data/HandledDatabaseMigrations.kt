@@ -313,6 +313,79 @@ object HandledDatabaseMigrations {
         }
     }
 
+    /**
+     * Prompt E1 schema upgrade (v10 -> v11):
+     * - `email_accounts` table storing connected personal/work email account metadata (up to 5).
+     *   Secrets stay strictly in Android Keystore-backed EncryptedSharedPreferences.
+     */
+    val MIGRATION_10_11 = object : Migration(10, 11) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `email_accounts` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `address` TEXT NOT NULL,
+                    `provider` TEXT NOT NULL,
+                    `display_name` TEXT NOT NULL,
+                    `credential_ref_key` TEXT NOT NULL,
+                    `poll_interval_minutes` INTEGER NOT NULL DEFAULT 30,
+                    `last_sync_at` INTEGER,
+                    `last_history_id` TEXT,
+                    `last_imap_uid` INTEGER NOT NULL DEFAULT 0,
+                    `enabled` INTEGER NOT NULL DEFAULT 1,
+                    `deadline_alarms_enabled` INTEGER NOT NULL DEFAULT 1,
+                    `digest_enabled` INTEGER NOT NULL DEFAULT 1,
+                    `last_sync_error` TEXT,
+                    `created_at` INTEGER NOT NULL
+                )
+                """.trimIndent(),
+            )
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_email_accounts_address` ON `email_accounts` (`address`)")
+        }
+    }
+
+    /**
+     * Prompt E2 + E3 schema upgrade (v11 -> v12):
+     * - `email_messages` table storing fetched & classified on-device mail metadata/snippets (never attachments)
+     * - `scheduled_entries.email_account_id` and `email_thread_id` linking deadline entries to their thread
+     */
+    val MIGRATION_11_12 = object : Migration(11, 12) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `email_messages` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `account_id` INTEGER NOT NULL,
+                    `message_id` TEXT NOT NULL,
+                    `thread_id` TEXT NOT NULL,
+                    `from_address` TEXT NOT NULL,
+                    `from_name` TEXT NOT NULL,
+                    `to_address` TEXT NOT NULL,
+                    `subject` TEXT NOT NULL,
+                    `received_at` INTEGER NOT NULL,
+                    `snippet` TEXT NOT NULL,
+                    `has_list_unsubscribe` INTEGER NOT NULL DEFAULT 0,
+                    `is_unanswered` INTEGER NOT NULL DEFAULT 0,
+                    `is_action_needed` INTEGER NOT NULL DEFAULT 0,
+                    `has_deadline` INTEGER NOT NULL DEFAULT 0,
+                    `deadline_millis` INTEGER,
+                    `deadline_only_date` INTEGER NOT NULL DEFAULT 0,
+                    `scheduled_entry_id` INTEGER,
+                    `is_handled` INTEGER NOT NULL DEFAULT 0,
+                    `escalated_48h_notified` INTEGER NOT NULL DEFAULT 0,
+                    `provider_message_uri` TEXT
+                )
+                """.trimIndent(),
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_email_messages_account_id` ON `email_messages` (`account_id`)")
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_email_messages_account_id_message_id` ON `email_messages` (`account_id`, `message_id`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_email_messages_thread_id` ON `email_messages` (`thread_id`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_email_messages_received_at` ON `email_messages` (`received_at`)")
+            addColumnIfMissing(db, "scheduled_entries", "email_account_id", "INTEGER")
+            addColumnIfMissing(db, "scheduled_entries", "email_thread_id", "TEXT")
+        }
+    }
+
     val ALL_MIGRATIONS: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -323,5 +396,7 @@ object HandledDatabaseMigrations {
         MIGRATION_7_8,
         MIGRATION_8_9,
         MIGRATION_9_10,
+        MIGRATION_10_11,
+        MIGRATION_11_12,
     )
 }

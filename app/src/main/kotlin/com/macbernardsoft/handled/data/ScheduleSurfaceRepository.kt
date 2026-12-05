@@ -21,6 +21,7 @@ data class TodaySurfaceItem(
     val confidence: Float,
     val isHighConfidence: Boolean,
     val isFromCalendar: Boolean = false,
+    val isEmail: Boolean = false,
 )
 
 class ScheduleSurfaceRepository(
@@ -85,17 +86,23 @@ class ScheduleSurfaceRepository(
             confidence = entry.confidence,
             isHighConfidence = entry.confidence >= autoThreshold,
             isFromCalendar = false,
+            isEmail = entry.emailAccountId != null || entry.sourcePackage?.startsWith("email.") == true,
         )
 
-        fun toSurfaceItem(activity: UnifiedActivity): TodaySurfaceItem = TodaySurfaceItem(
-            id = activity.scheduledEntry?.id ?: -1L,
-            title = activity.title.trim(),
-            scheduledFor = activity.startMillis,
-            location = activity.location?.trim()?.takeIf { it.isNotEmpty() },
-            confidence = activity.confidence,
-            isHighConfidence = activity.isHighConfidence,
-            isFromCalendar = activity.isFromCalendar,
-        )
+        fun toSurfaceItem(activity: UnifiedActivity): TodaySurfaceItem {
+            val entry = activity.scheduledEntry
+            val isEmail = entry?.emailAccountId != null || entry?.sourcePackage?.startsWith("email.") == true
+            return TodaySurfaceItem(
+                id = entry?.id ?: -1L,
+                title = activity.title.trim(),
+                scheduledFor = activity.startMillis,
+                location = if (isEmail) null else activity.location?.trim()?.takeIf { it.isNotEmpty() },
+                confidence = activity.confidence,
+                isHighConfidence = activity.isHighConfidence,
+                isFromCalendar = activity.isFromCalendar,
+                isEmail = isEmail,
+            )
+        }
 
         fun formatLockScreenLine(
             item: TodaySurfaceItem,
@@ -104,6 +111,10 @@ class ScheduleSurfaceRepository(
             val time = DateTimeFormatter.ofPattern("h:mm a")
                 .withZone(zoneId)
                 .format(Instant.ofEpochMilli(item.scheduledFor))
+            // Prompt E4 #3: Privacy rule — email deadlines show mail glyph, subject, and time ONLY (never body snippets).
+            if (item.isEmail) {
+                return "$time · ✉ ${item.title}"
+            }
             return if (!item.location.isNullOrBlank()) {
                 "$time · ${item.title} (${item.location})"
             } else {

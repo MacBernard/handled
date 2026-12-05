@@ -168,6 +168,11 @@ fun MainScreen(
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val allowedPackages by remember(db) { db.allowedPackageDao().observeAll() }
         .collectAsStateWithLifecycle(initialValue = emptyList())
+    val emailAccounts by remember(db) { db.emailDao().observeAccounts() }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val awaitingReplyEmails by remember(db) { db.emailDao().observeAwaitingReply() }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val emailAccountsById = remember(emailAccounts) { emailAccounts.associateBy { it.id } }
     val settings by settingsStore.settings.collectAsStateWithLifecycle()
 
     val weeklyDigest = remember(confirmedEntries, provisionalEntries, extractionLogs, recentSignals) {
@@ -269,6 +274,8 @@ fun MainScreen(
                             confirmedEntries = confirmedEntries,
                             calendarEvents = calendarEvents,
                             travelItineraries = travelItineraries,
+                            awaitingReplyEmails = awaitingReplyEmails,
+                            emailAccountsById = emailAccountsById,
                             autoThreshold = settings.autoConfirmThreshold,
                             provisionalCount = provisionalEntries.size,
                             weeklyCaughtCount = weeklyCaughtCount,
@@ -291,6 +298,12 @@ fun MainScreen(
                                 scope.launch(Dispatchers.IO) { coordinator.dismissAndVeto(entry.id) }
                             },
                             onDraftMessage = onOpenDraftSheet,
+                            onMarkEmailHandled = { mail ->
+                                scope.launch(Dispatchers.IO) {
+                                    com.macbernardsoft.handled.email.EmailReminderCoordinator
+                                        .markMessageOrThreadHandled(context, db, mail)
+                                }
+                            },
                             onOpenTravelAction = onOpenTravelSheet,
                             onBookTravel = onBookTravel,
                         )
@@ -420,6 +433,67 @@ fun MainScreen(
                                     com.macbernardsoft.handled.schedule.PreActivityAlarmScheduler(context)
                                         .rescheduleAllFutureConfirmed(db)
                                 }
+                            },
+                            emailAccounts = emailAccounts,
+                            onAddEmailAccountOAuth = { address, displayName, provider, token ->
+                                scope.launch(Dispatchers.IO) {
+                                    val refKey = "acct_${System.currentTimeMillis()}_${address.hashCode()}"
+                                    com.macbernardsoft.handled.email.EmailCredentialStore(context)
+                                        .saveOAuthTokens(refKey, token)
+                                    val account = com.macbernardsoft.handled.data.EmailAccountEntity(
+                                        address = address,
+                                        provider = provider,
+                                        displayName = displayName,
+                                        credentialRefKey = refKey,
+                                    )
+                                    val id = db.emailDao().insertAccount(account)
+                                    val saved = account.copy(id = id)
+                                    com.macbernardsoft.handled.email.EmailSyncScheduler.scheduleAccount(context, saved)
+                                    com.macbernardsoft.handled.email.EmailSyncScheduler.triggerImmediateSync(context, id)
+                                    com.macbernardsoft.handled.email.EmailDigestScheduler.scheduleDailyDigest(context)
+                                }
+                            },
+                            onAddEmailAccountImap = { address, displayName, creds ->
+                                scope.launch(Dispatchers.IO) {
+                                    val refKey = "imap_${System.currentTimeMillis()}_${address.hashCode()}"
+                                    com.macbernardsoft.handled.email.EmailCredentialStore(context)
+                                        .saveImapCredentials(refKey, creds)
+                                    val account = com.macbernardsoft.handled.data.EmailAccountEntity(
+                                        address = address,
+                                        provider = com.macbernardsoft.handled.data.EmailAccountEntity.PROVIDER_IMAP,
+                                        displayName = displayName,
+                                        credentialRefKey = refKey,
+                                    )
+                                    val id = db.emailDao().insertAccount(account)
+                                    val saved = account.copy(id = id)
+                                    com.macbernardsoft.handled.email.EmailSyncScheduler.scheduleAccount(context, saved)
+                                    com.macbernardsoft.handled.email.EmailSyncScheduler.triggerImmediateSync(context, id)
+                                    com.macbernardsoft.handled.email.EmailDigestScheduler.scheduleDailyDigest(context)
+                                }
+                            },
+                            onSyncEmailAccountNow = { accountId ->
+                                com.macbernardsoft.handled.email.EmailSyncScheduler.triggerImmediateSync(context, accountId)
+                            },
+                            onUpdateEmailAccountToggles = { accountId, deadlineAlarms, digest ->
+                                scope.launch(Dispatchers.IO) {
+                                    db.emailDao().updateAccountNotificationToggles(accountId, deadlineAlarms, digest)
+                                }
+                            },
+                            onRemoveEmailAccount = { account ->
+                                scope.launch(Dispatchers.IO) {
+                                    com.macbernardsoft.handled.email.EmailSyncScheduler.cancelAccount(context, account.id)
+                                    com.macbernardsoft.handled.email.EmailCredentialStore(context)
+                                        .deleteCredentials(account.credentialRefKey)
+                                    db.emailDao().deleteMessagesForAccount(account.id)
+                                    db.emailDao().deleteAccountById(account.id)
+                                }
+                            },
+                            onEmailDeadlineLeadModeChange = { mode ->
+                                settingsStore.setEmailDeadlineLeadMode(mode)
+                            },
+                            onEmailDigestHourChange = { hour ->
+                                settingsStore.setEmailDigestHour(hour)
+                                com.macbernardsoft.handled.email.EmailDigestScheduler.scheduleDailyDigest(context)
                             },
                             onSmsIngestionChange = { enabled ->
                                 settingsStore.setSmsIngestionEnabled(enabled)

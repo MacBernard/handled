@@ -189,7 +189,7 @@ private fun TodayWidgetContent(
                     )
                     Spacer(modifier = GlanceModifier.width(8.dp))
                     Text(
-                        text = item.title,
+                        text = if (item.isEmail) "✉ ${item.title}" else item.title,
                         maxLines = 1,
                         style = TextStyle(
                             color = GlanceTheme.colors.onSurface,

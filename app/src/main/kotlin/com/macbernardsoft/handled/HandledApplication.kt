@@ -3,6 +3,7 @@ package com.macbernardsoft.handled
 import android.app.Application
 import com.macbernardsoft.handled.data.AllowlistDefaults
 import com.macbernardsoft.handled.data.HandledDatabase
+import com.macbernardsoft.handled.email.EmailSyncScheduler
 import com.macbernardsoft.handled.records.ContactDirectorySync
 import com.macbernardsoft.handled.records.VaultStorageManager
 import com.macbernardsoft.handled.records.WeeklyDigestScheduler
@@ -51,6 +52,7 @@ class HandledApplication : Application() {
             db.allowedPackageDao().insertIgnore(AllowlistDefaults.buildInitialList(this@HandledApplication))
             ContactDirectorySync.backfillFromSignals(db)
             CalendarSyncRepository.syncReadOnly(this@HandledApplication)
+            EmailSyncScheduler.scheduleAllEnabled(this@HandledApplication)
             LockScreenTodayNotifier.refresh(this@HandledApplication)
             SurfaceRefreshReceiver.sendBroadcast(this@HandledApplication)
         }
